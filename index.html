@@ -27,6 +27,8 @@
   .result-main { font-size: 19px; }
   .result-detail { font-size: 12px; }
   .log { height: 100px; min-height: 100px; max-height: 100px; padding: 8px 10px; font-size: 12px; }
+  #distancePage > .hero, #eogPage > .hero { padding: 14px 21px; }
+  #distancePage > .hero .connect, #eogPage > .hero .connect { margin-top: 0; }
 }
 </style>
 </head>
@@ -39,12 +41,12 @@
   <p class="hint">센서 데이터와 시선 판정이 연결되면 필요한 방향을 음성으로 안내합니다.</p>
 </section>
 <section class="page" id="distancePage">
-  <div class="hero"><h2>거리센서</h2><div class="connect"><button class="button" id="distanceConnect">거리 단독 시험 연결</button><div class="status-line" id="distanceStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
+  <div class="hero"><div class="connect"><button class="button" id="distanceConnect">거리 단독 시험 연결</button><div class="status-line" id="distanceStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
   <section class="card"><div class="card-head"><h2>수신 데이터</h2><button class="sub clear" data-clear="distanceLog">기록 지우기</button></div><div class="log" id="distanceLog" aria-live="polite">거리센서 데이터 대기 중</div></section>
   <section class="card"><div class="card-head"><h2>현재 장애물</h2><span class="sub">기준 200 cm 이내</span></div><div class="live wait" id="distanceLive"><div class="live-label">감지 상태</div><div class="live-value">측정 대기 중</div></div></section>
 </section>
 <section class="page" id="eogPage">
-  <div class="hero"><h2>EOG</h2><div class="connect"><button class="button" id="eogConnect">EOG 단독 시험 연결</button><div class="status-line" id="eogStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
+  <div class="hero"><div class="connect"><button class="button" id="eogConnect">EOG 단독 시험 연결</button><div class="status-line" id="eogStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
   <section class="card"><div class="card-head"><h2>ADC 수신 기록</h2><button class="sub clear" data-clear="eogLog">기록 지우기</button></div><div class="log" id="eogLog" aria-live="polite">EOG 데이터 대기 중</div></section>
   <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">분류 모델 연결 전</span></div><div class="live wait" id="gazeLive"><div class="live-label">현재 판정</div><div class="live-value">분류 모델 대기 중</div></div><p class="hint">ADC 수신은 표시하지만, 학습 모델을 연결하기 전에는 시선을 판정하지 않습니다.</p></section>
 </section>
