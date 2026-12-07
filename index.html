@@ -305,6 +305,10 @@ function processEogSample(value) {
 
 function showPage(page,title){document.querySelectorAll('.page').forEach(view=>view.classList.toggle('active',view.id===page));document.querySelectorAll('.tabs button').forEach(button=>button.classList.toggle('active',button.dataset.page===page));el('pageTitle').textContent=title;}
 document.querySelectorAll('.tabs button').forEach(button=>button.onclick=()=>showPage(button.dataset.page,button.dataset.title));
+if (window.location.hash === "#eog") {
+  const eogTab = document.querySelector('.tabs button[data-page="eogPage"]');
+  showPage(eogTab.dataset.page, eogTab.dataset.title);
+}
 function addLog(id,line){const box=el(id);if(box.textContent.includes('대기 중'))box.textContent='';box.textContent+=(box.textContent?'\n':'')+line;while(box.textContent.split('\n').length>250)box.textContent=box.textContent.slice(box.textContent.indexOf('\n')+1);box.scrollTop=box.scrollHeight;}
 document.querySelectorAll('[data-clear]').forEach(button=>button.onclick=()=>{el(button.dataset.clear).textContent='기록 지움';});
 function parseDistance(raw){const match=/^(LEFT|RIGHT|BOTH)(?:,(\d{1,3}))?$/.exec(raw.trim());if(!match||(match[1]!=='BOTH'&&match[2]===undefined))return null;if(match[2]!==undefined&&Number(match[2])>450)return null;return{side:match[1],cm:match[2]===undefined?null:Number(match[2])};}
