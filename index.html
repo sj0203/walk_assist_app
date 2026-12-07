@@ -85,6 +85,7 @@ const eogProfiles = [
 const eogServices = eogProfiles.map(profile => profile.service);
 const eogFilters = [
   ...eogServices.map(service => ({services: [service]})),
+  {name: "XIAO-EOG"},
   {name: "XIAO_EOG"}
 ];
 const names={LEFT:'왼쪽',RIGHT:'오른쪽',BOTH:'양쪽'};
@@ -257,33 +258,95 @@ function detachEogStream() {
   }
 }
 
+function describeBleError(error) {
+  if (typeof error === "string") return error.trim();
+  return [...new Set([error?.name, error?.message, error?.reason, error?.code]
+    .filter(value => typeof value === "string" || typeof value === "number"))]
+    .join(": ").replace(/\s+/g, " ").trim();
+}
+
+function matchingGattUuid(actual, expected) {
+  return typeof actual === "string" && actual.toLowerCase() === expected.toLowerCase();
+}
+
+async function tryGattUuid(owner, method, uuid, failures) {
+  for (const spelling of new Set([uuid, uuid.toLowerCase(), uuid.toUpperCase()])) {
+    try {
+      const entry = await owner[method](spelling);
+      if (entry) return entry;
+    } catch (error) {
+      failures.push(describeBleError(error));
+      if (owner.connected === false) break;
+    }
+  }
+  return null;
+}
+
+async function findEogGattService(server) {
+  const failures = [];
+  if (typeof server.getPrimaryService === "function") {
+    for (const profile of eogProfiles) {
+      const service = await tryGattUuid(server, "getPrimaryService", profile.service, failures);
+      if (service) return {profile, service};
+      if (server.connected === false) break;
+    }
+  }
+
+  let discovered;
+  if (server.connected !== false && typeof server.getPrimaryServices === "function") {
+    try {
+      discovered = Array.from(await server.getPrimaryServices() ?? []);
+      for (const profile of eogProfiles) {
+        const service = discovered.find(entry => matchingGattUuid(entry.uuid, profile.service));
+        if (service) return {profile, service};
+      }
+    } catch (error) {
+      failures.push(describeBleError(error));
+    }
+  }
+  const uuids = discovered?.map(entry => entry.uuid).filter(Boolean).join(", ");
+  if (discovered) addLog("eogLog", "BLE에서 발견한 서비스: " + (uuids || "없음"));
+  const details = [...new Set(failures.filter(Boolean))];
+  if (details.length) addLog("eogLog", "BLE 서비스 조회 응답 · " + details.join(" | "));
+  const reason = details[0] || (discovered ? "일치하는 UUID 없음" : "브라우저의 오류 설명 없음");
+  throw new Error("EOG BLE 서비스를 찾을 수 없습니다. " + reason);
+}
+
+async function findEogNotify(service, uuid) {
+  const failures = [];
+  if (typeof service.getCharacteristic === "function") {
+    const notify = await tryGattUuid(service, "getCharacteristic", uuid, failures);
+    if (notify) return notify;
+  }
+  if (typeof service.getCharacteristics === "function") {
+    try {
+      const characteristics = Array.from(await service.getCharacteristics() ?? []);
+      const notify = characteristics.find(entry => matchingGattUuid(entry.uuid, uuid));
+      if (notify) return notify;
+    } catch (error) {
+      failures.push(describeBleError(error));
+    }
+  }
+  throw new Error(failures.find(Boolean) || "EOG ADC 수신 특성을 찾을 수 없습니다.");
+}
+
 async function subscribeEog(server, onStage = () => {}) {
   onStage("EOG 서비스 확인");
-  for (const profile of eogProfiles) {
-    let service;
-    try {
-      service = await server.getPrimaryService(profile.service);
-    } catch (error) {
-      if (error.name !== "NotFoundError") throw error;
-      continue;
-    }
-    onStage("EOG 특성 확인");
-    const notify = await service.getCharacteristic(profile.notify);
-    detachEogStream();
-    resetEogDetector();
-    eogStream = {profile, notify};
-    notify.addEventListener("characteristicvaluechanged", receivedEog);
-    try {
-      onStage("ADC 알림 시작");
-      await notify.startNotifications();
-      if (eogStream?.notify === notify) updateEogConnectionCopy(true);
-    } catch (error) {
-      if (eogStream?.notify === notify) detachEogStream();
-      throw error;
-    }
-    return;
+  const {profile, service} = await findEogGattService(server);
+  onStage("EOG 특성 확인");
+  const notify = await findEogNotify(service, profile.notify);
+  detachEogStream();
+  resetEogDetector();
+  eogStream = {profile, notify};
+  notify.addEventListener("characteristicvaluechanged", receivedEog);
+  try {
+    onStage("ADC 알림 시작");
+    await notify.startNotifications();
+    if (eogStream?.notify === notify) updateEogConnectionCopy(true);
+  } catch (error) {
+    if (eogStream?.notify === notify) detachEogStream();
+    throw error;
   }
-  throw new Error("EOG BLE 서비스를 찾을 수 없습니다.");
 }
 
 function processEogSample(value) {
@@ -445,8 +508,7 @@ async function connect(kind) {
         status.className = "status-line";
         showEogStatus("기기 선택 취소 또는 검색 결과 없음");
       } else {
-        const reason = [...new Set([error?.name, error?.message].filter(Boolean))]
-          .join(": ").replace(/\s+/g, " ").slice(0, 160);
+        const reason = describeBleError(error).slice(0, 160);
         showEogStatus(stage + " 실패" + (reason ? " · " + reason : ""));
       }
     } else {
