@@ -257,7 +257,8 @@ function detachEogStream() {
   }
 }
 
-async function subscribeEog(server) {
+async function subscribeEog(server, onStage = () => {}) {
+  onStage("EOG 서비스 확인");
   for (const profile of eogProfiles) {
     let service;
     try {
@@ -266,12 +267,14 @@ async function subscribeEog(server) {
       if (error.name !== "NotFoundError") throw error;
       continue;
     }
+    onStage("EOG 특성 확인");
     const notify = await service.getCharacteristic(profile.notify);
     detachEogStream();
     resetEogDetector();
     eogStream = {profile, notify};
     notify.addEventListener("characteristicvaluechanged", receivedEog);
     try {
+      onStage("ADC 알림 시작");
       await notify.startNotifications();
       if (eogStream?.notify === notify) updateEogConnectionCopy(true);
     } catch (error) {
@@ -354,7 +357,101 @@ document.querySelectorAll('[data-side]').forEach(button=>button.onclick=()=>anno
 el('speechVolume').oninput=event=>{speechVolume=Number(event.target.value);el('volumeValue').textContent=Math.round(speechVolume*100)+'%';};el('speechRate').oninput=event=>{speechRate=Number(event.target.value);el('rateValue').textContent=speechRate.toFixed(2)+'×';};
 function disconnected(event){if(event.target!==activeDevice)return;detachEogStream();resetEogDetector('분류 모델 대기 중');activeDevice=null;['homeConnect','distanceConnect','eogConnect'].forEach(id=>{el(id).textContent=id==='homeConnect'?'기기 연결':id==='distanceConnect'?'거리센서 연결':'EOG 연결';});['homeStatus','distanceStatus','eogStatus'].forEach(id=>{el(id).className='status-line';el(id).innerHTML='<span class="status-dot"></span> 연결 대기 중';});guidanceRunning=false;el('runToggle').disabled=true;el('runToggle').textContent='안내 시작';el('runToggle').classList.remove('stop');el('topState').textContent='대기 중';el('topState').classList.remove('running');}
 async function connectIntegrated(){const button=el('homeConnect');if(activeDevice?.gatt.connected){activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){el('homeStatus').textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:[{services:[distanceService]},...eogFilters],optionalServices:[distanceService,...eogServices]});activeDevice=selected;selected.__kind='integrated';selected.addEventListener('gattserverdisconnected',disconnected);el('homeStatus').innerHTML='<span class="status-dot"></span> 두 센서 연결 확인 중…';const server=await selected.gatt.connect();let gotDistance=false;let gotEog=false;try{const svc=await server.getPrimaryService(distanceService);const chr=await svc.getCharacteristic(distanceCharacteristic);chr.addEventListener('characteristicvaluechanged',receivedDistance);await chr.startNotifications();gotDistance=true;}catch(_){}try{await subscribeEog(server);gotEog=true;}catch(_){}if(!gotDistance||!gotEog)throw new Error('BOTH_SERVICES_REQUIRED');integratedReady=true;button.textContent='연결 해제';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> 거리센서 · EOG 연결됨';el('topState').textContent='연결됨';el('runToggle').disabled=false;el('distanceStatus').className='status-line connected';el('distanceStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';el('eogStatus').className='status-line connected';el('eogStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;integratedReady=false;el('homeStatus').className='status-line error';el('homeStatus').innerHTML='<span class="status-dot"></span> 통합 스케치의 두 서비스가 필요합니다.';}finally{button.disabled=false;}}
-async function connect(kind){const isEog=kind==='eog';const button=el(isEog?'eogConnect':'distanceConnect');const status=el(isEog?'eogStatus':'distanceStatus');if(activeDevice?.gatt.connected){if(activeDevice.__kind!==kind){status.innerHTML='<span class="status-dot"></span> 다른 BLE 연결을 먼저 해제하세요.';return;}activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){status.textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:isEog?eogFilters:[{services:[distanceService]}],optionalServices:isEog?eogServices:[distanceService]});activeDevice=selected;selected.__kind=kind;selected.addEventListener('gattserverdisconnected',disconnected);status.innerHTML='<span class="status-dot"></span> 연결 중…';const server=await selected.gatt.connect();if(isEog){await subscribeEog(server);}else{const primary=await server.getPrimaryService(distanceService);const characteristicObject=await primary.getCharacteristic(distanceCharacteristic);characteristicObject.addEventListener('characteristicvaluechanged',receivedDistance);await characteristicObject.startNotifications();}button.textContent='연결 해제';status.className='status-line connected';status.innerHTML='<span class="status-dot"></span> 연결됨 · 데이터 수신 중';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> BLE 연결됨';el('homeConnect').textContent='연결 해제';el('topState').textContent='연결됨';el('runToggle').disabled=false;}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;status.className='status-line error';status.innerHTML='<span class="status-dot"></span> 연결 실패 · 기기 전원과 다른 연결을 확인하세요.';}finally{button.disabled=false;}}
+async function openEogGatt(device, onStage) {
+  onStage("BLE 연결");
+  try {
+    return (await device.gatt.connect()) ?? device.gatt;
+  } catch (error) {
+    if (error.name !== "NetworkError" || device.gatt.connected) throw error;
+    onStage("BLE 재연결");
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return (await device.gatt.connect()) ?? device.gatt;
+  }
+}
+
+async function connect(kind) {
+  const isEog = kind === "eog";
+  const button = el(isEog ? "eogConnect" : "distanceConnect");
+  const status = el(isEog ? "eogStatus" : "distanceStatus");
+  if (activeDevice?.gatt.connected) {
+    if (activeDevice.__kind !== kind) {
+      status.innerHTML = '<span class="status-dot"></span> 다른 BLE 연결을 먼저 해제하세요.';
+      return;
+    }
+    activeDevice.gatt.disconnect();
+    return;
+  }
+  if (!navigator.bluetooth) {
+    status.textContent = "Bluefy에서 HTTPS 주소로 열어 주세요.";
+    return;
+  }
+
+  let stage = "기기 선택";
+  function showEogStatus(message) {
+    const dot = document.createElement("span");
+    dot.className = "status-dot";
+    status.replaceChildren(dot, " " + message);
+  }
+  function setEogStage(next) {
+    stage = next;
+    showEogStatus(next + " 중…");
+  }
+
+  button.disabled = true;
+  let selected;
+  try {
+    selected = await navigator.bluetooth.requestDevice({
+      filters: isEog ? eogFilters : [{services: [distanceService]}],
+      optionalServices: isEog ? eogServices : [distanceService]
+    });
+    activeDevice = selected;
+    selected.__kind = kind;
+    if (isEog) {
+      status.className = "status-line";
+      const server = await openEogGatt(selected, setEogStage);
+      selected.addEventListener("gattserverdisconnected", disconnected);
+      await subscribeEog(server, setEogStage);
+    } else {
+      selected.addEventListener("gattserverdisconnected", disconnected);
+      status.innerHTML = '<span class="status-dot"></span> 연결 중…';
+      const server = await selected.gatt.connect();
+      const primary = await server.getPrimaryService(distanceService);
+      const characteristicObject = await primary.getCharacteristic(distanceCharacteristic);
+      characteristicObject.addEventListener("characteristicvaluechanged", receivedDistance);
+      await characteristicObject.startNotifications();
+    }
+    button.textContent = "연결 해제";
+    status.className = "status-line connected";
+    if (isEog) {
+      if (expectedEogSequence === null) showEogStatus("연결됨 · ADC 대기 중");
+    } else {
+      status.innerHTML = '<span class="status-dot"></span> 연결됨 · 데이터 수신 중';
+    }
+    el("homeStatus").className = "status-line connected";
+    el("homeStatus").innerHTML = '<span class="status-dot"></span> BLE 연결됨';
+    el("homeConnect").textContent = "연결 해제";
+    el("topState").textContent = "연결됨";
+    el("runToggle").disabled = false;
+  } catch (error) {
+    if (selected?.gatt.connected) selected.gatt.disconnect();
+    activeDevice = null;
+    status.className = "status-line error";
+    if (isEog) {
+      if (!selected && (error?.name === "NotFoundError" || error?.name === "AbortError")) {
+        status.className = "status-line";
+        showEogStatus("기기 선택 취소 또는 검색 결과 없음");
+      } else {
+        const reason = [...new Set([error?.name, error?.message].filter(Boolean))]
+          .join(": ").replace(/\s+/g, " ").slice(0, 160);
+        showEogStatus(stage + " 실패" + (reason ? " · " + reason : ""));
+      }
+    } else {
+      status.innerHTML = '<span class="status-dot"></span> 연결 실패 · 기기 전원과 다른 연결을 확인하세요.';
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
 el('homeConnect').onclick=connectIntegrated;
 el('runToggle').onclick=()=>{guidanceRunning=!guidanceRunning;el('runToggle').textContent=guidanceRunning?'안내 중단':'안내 시작';el('runToggle').classList.toggle('stop',guidanceRunning);el('topState').textContent=guidanceRunning?'안내 중':'연결됨';el('topState').classList.toggle('running',guidanceRunning);el('homeDetail').textContent=guidanceRunning?'시선 반대쪽 장애물 안내 중':'안내가 중단되었습니다.';};el('distanceConnect').onclick=()=>connect('distance');el('eogConnect').onclick=()=>connect('eog');
 </script>
