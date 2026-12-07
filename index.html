@@ -41,7 +41,7 @@
   <p class="hint">센서 데이터와 시선 판정이 연결되면 필요한 방향을 음성으로 안내합니다.</p>
 </section>
 <section class="page" id="overviewPage">
-  <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">EOG</span></div><div class="live wait" id="gazeOverview"><div class="live-label">현재 판정</div><div class="live-value">분류 모델 대기 중</div></div></section>
+  <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">EOG</span></div><div class="live wait" id="gazeOverview"><div class="live-label">현재 판정</div><div class="live-value">정면 2초 기준 측정 전</div></div></section>
   <section class="card"><div class="card-head"><h2>현재 장애물</h2><span class="sub">기준 200 cm 이내</span></div><div class="live wait" id="obstacleOverview"><div class="live-label">감지 상태</div><div class="live-value">측정 대기 중</div></div></section>
   <section class="card" aria-live="polite"><div class="card-head"><h2>최근 안내</h2><span class="sub">실시간</span></div><div class="result"><div class="result-icon" id="overviewIcon">↑</div><div><div class="result-main" id="overviewMsg">안내 대기 중</div><div class="result-detail" id="overviewDetail">센서를 연결한 뒤 안내를 시작하세요.</div></div></div></section>
 </section>
@@ -53,7 +53,7 @@
 <section class="page" id="eogPage">
   <div class="hero"><div class="connect"><button class="button" id="eogConnect">EOG 단독 시험 연결</button><div class="status-line" id="eogStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
   <section class="card"><div class="card-head"><h2>ADC 수신 기록</h2><button class="sub clear" data-clear="eogLog">기록 지우기</button></div><div class="log" id="eogLog" aria-live="polite">EOG 데이터 대기 중</div></section>
-  <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">분류 모델 연결 전</span></div><div class="live wait" id="gazeLive"><div class="live-label">현재 판정</div><div class="live-value">분류 모델 대기 중</div></div><p class="hint">ADC 수신은 표시하지만, 학습 모델을 연결하기 전에는 시선을 판정하지 않습니다.</p></section>
+  <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">실시간 판정</span></div><div class="live wait" id="gazeLive"><div class="live-label">현재 판정</div><div class="live-value">정면 2초 기준 측정 전</div></div><p class="hint">연결 후 정면을 2초간 바라보면 기준선을 잡고 좌우 시선을 판정합니다.</p></section>
 </section>
 <section class="page" id="voicePage">
   <div class="hero"><div class="eyebrow">VOICE CHECK</div><h2>음성 안내 테스트</h2><p>버튼을 눌러 휴대폰에서 안내 음성을 확인하세요.</p></div>
@@ -79,6 +79,25 @@ let integratedReady=false;
 let speechVolume=0.9;
 let speechRate=1.3;
 let lastDistance={LEFT:null,RIGHT:null};
+
+const SAMPLE_RATE = 250;
+const CALIBRATION_SAMPLES = 500;
+const MIN_THRESHOLD = 18;
+const THRESHOLD_MAD_MULTIPLIER = 6;
+const CONFIRM_SAMPLES = 3;
+const RETURN_SAMPLES = 75;
+const FALLING_DIRECTION = "LEFT";
+
+let calibrationValues = [];
+let calibrated = false;
+let baseline = 0;
+let threshold = MIN_THRESHOLD;
+let detectorState = "CALIBRATING";
+let candidateSign = 0;
+let candidateCount = 0;
+let returnCount = 0;
+let expectedEogSequence = null;
+let eogDirection = "UNKNOWN";
 function syncOverview(){
   const gazeSource=el('gazeLive');
   const gazeTarget=el('gazeOverview');
@@ -94,6 +113,123 @@ function syncOverview(){
   el('overviewMsg').textContent=el('homeMsg').textContent;
   el('overviewDetail').textContent=el('homeDetail').textContent;
 }
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid];
+}
+
+function setGazeDisplay(message, state = "wait") {
+  const text = el("gazeLive").querySelector(".live-value");
+  el("gazeLive").className = "live " + state;
+  text.textContent = message;
+  syncOverview();
+}
+
+function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
+  calibrationValues = [];
+  calibrated = false;
+  baseline = 0;
+  threshold = MIN_THRESHOLD;
+  detectorState = "CALIBRATING";
+  candidateSign = 0;
+  candidateCount = 0;
+  returnCount = 0;
+  expectedEogSequence = null;
+  eogDirection = "UNKNOWN";
+  setGazeDisplay(message, "wait");
+}
+
+function resetCandidate() {
+  candidateSign = 0;
+  candidateCount = 0;
+}
+
+function finishCalibration() {
+  baseline = median(calibrationValues);
+  const deviations = calibrationValues.map(value => Math.abs(value - baseline));
+  const mad = median(deviations);
+  threshold = Math.max(
+    MIN_THRESHOLD,
+    THRESHOLD_MAD_MULTIPLIER * 1.4826 * mad
+  );
+  calibrated = true;
+  detectorState = "WAITING";
+  setGazeDisplay("정면 기준 설정 완료 · 좌우 시선 대기", "wait");
+  console.log("EOG 기준선:", baseline.toFixed(1), "문턱값:", threshold.toFixed(1));
+}
+
+function onEogDirection(direction) {
+  eogDirection = direction;
+  const label = names[direction] + " 바라보는 중";
+  setGazeDisplay(label, "safe");
+  addLog("eogLog", "시선 판정 · " + names[direction]);
+}
+
+function processEogSample(value) {
+  if (!calibrated) {
+    calibrationValues.push(value);
+    if (calibrationValues.length >= CALIBRATION_SAMPLES) {
+      finishCalibration();
+    } else if (calibrationValues.length % 25 === 0) {
+      setGazeDisplay(
+        "정면 기준 측정 중 · " + calibrationValues.length + "/" + CALIBRATION_SAMPLES,
+        "wait"
+      );
+    }
+    return;
+  }
+
+  const difference = value - baseline;
+  const magnitude = Math.abs(difference);
+
+  if (detectorState === "WAITING") {
+    if (magnitude < threshold * 0.5) {
+      baseline += 0.002 * difference;
+    }
+
+    const updatedDifference = value - baseline;
+    const updatedMagnitude = Math.abs(updatedDifference);
+
+    if (updatedMagnitude >= threshold) {
+      const sign = updatedDifference > 0 ? 1 : -1;
+      if (candidateSign === sign) {
+        candidateCount++;
+      } else {
+        candidateSign = sign;
+        candidateCount = 1;
+      }
+
+      if (candidateCount >= CONFIRM_SAMPLES) {
+        const direction = sign < 0
+          ? FALLING_DIRECTION
+          : (FALLING_DIRECTION === "LEFT" ? "RIGHT" : "LEFT");
+        onEogDirection(direction);
+        detectorState = "WAITING_FOR_RETURN";
+        returnCount = 0;
+        resetCandidate();
+      }
+    } else {
+      resetCandidate();
+    }
+    return;
+  }
+
+  if (detectorState === "WAITING_FOR_RETURN") {
+    if (Math.abs(value - baseline) < threshold * 0.6) {
+      returnCount++;
+      if (returnCount >= RETURN_SAMPLES) {
+        detectorState = "WAITING";
+        returnCount = 0;
+      }
+    } else {
+      returnCount = 0;
+    }
+  }
+}
+
 function showPage(page,title){document.querySelectorAll('.page').forEach(view=>view.classList.toggle('active',view.id===page));document.querySelectorAll('.tabs button').forEach(button=>button.classList.toggle('active',button.dataset.page===page));el('pageTitle').textContent=title;}
 document.querySelectorAll('.tabs button').forEach(button=>button.onclick=()=>showPage(button.dataset.page,button.dataset.title));
 function addLog(id,line){const box=el(id);if(box.textContent.includes('대기 중'))box.textContent='';box.textContent+=(box.textContent?'\n':'')+line;while(box.textContent.split('\n').length>250)box.textContent=box.textContent.slice(box.textContent.indexOf('\n')+1);box.scrollTop=box.scrollHeight;}
@@ -102,13 +238,35 @@ function parseDistance(raw){const match=/^(LEFT|RIGHT|BOTH)(?:,(\d{1,3}))?$/.exe
 function updateDistance(alert,raw){addLog('distanceLog',raw);if(alert.side==='BOTH'){lastDistance.LEFT=0;lastDistance.RIGHT=0;}else{lastDistance[alert.side]=alert.cm;}const nearLeft=lastDistance.LEFT!==null&&lastDistance.LEFT<=200;const nearRight=lastDistance.RIGHT!==null&&lastDistance.RIGHT<=200;const box=el('distanceLive');box.className='live '+(nearLeft||nearRight?'alert':'safe');let status;if(nearLeft&&nearRight)status='양쪽 장애물 · 왼쪽 '+lastDistance.LEFT+' cm / 오른쪽 '+lastDistance.RIGHT+' cm';else if(nearLeft)status='왼쪽 장애물 · '+lastDistance.LEFT+' cm';else if(nearRight)status='오른쪽 장애물 · '+lastDistance.RIGHT+' cm';else status='200 cm 이내 장애물 없음';box.querySelector('.live-value').textContent=status;el('homeMsg').textContent=nearLeft&&nearRight?'양쪽 장애물이 감지됐어요.':nearLeft?'왼쪽 장애물이 감지됐어요.':nearRight?'오른쪽 장애물이 감지됐어요.':'경로가 안전해요';el('homeIcon').textContent=nearLeft&&nearRight?'↔':nearLeft?'←':nearRight?'→':'↑';el('homeDetail').textContent=raw;el('topState').textContent=nearLeft||nearRight?'● 장애물 감지':'● 경로 확인';syncOverview();if(guidanceRunning&&(nearLeft||nearRight)){const warnLeft=nearLeft&&gazeDirection!=='LEFT';const warnRight=nearRight&&gazeDirection!=='RIGHT';if(warnLeft&&warnRight)announce('BOTH','시선 반대편 장애물 · '+raw);else if(warnLeft)announce('LEFT','시선 반대편 장애물 · '+raw);else if(warnRight)announce('RIGHT','시선 반대편 장애물 · '+raw);}}
 function parseEog(data){if(data.byteLength!==14)return null;const view=new DataView(data.buffer,data.byteOffset,data.byteLength);const first=view.getUint32(0,true);if(first===0xFFFFFFFF)return{timingError:true,index:null,samples:[]};const samples=[];for(let i=0;i<5;i++)samples.push(view.getUint16(4+i*2,true));return{timingError:false,index:first,samples};}
 function receivedDistance(event){const raw=new TextDecoder().decode(event.target.value).trim();if(raw==='READY'||raw==='RESET'||raw.endsWith(' RESET')){addLog('distanceLog',raw);return;}const alert=parseDistance(raw);if(alert)updateDistance(alert,raw);else addLog('distanceLog','무시한 메시지 · '+raw);}
-function receivedEog(event){const packet=parseEog(event.target.value);if(!packet){addLog('eogLog','패킷 형식 확인 필요 · '+event.target.value.byteLength+' bytes');return;}if(packet.timingError){addLog('eogLog','샘플링 타이밍 오류');el('eogStatus').innerHTML='<span class="status-dot"></span> 샘플링 오류';return;}addLog('eogLog','index '+packet.index+' · ADC '+packet.samples.join(', '));el('eogStatus').innerHTML='<span class="status-dot"></span> 수신 중 · '+packet.index;el('gazeLive').querySelector('.live-value').textContent='분류 모델 대기 중';syncOverview();}
+function receivedEog(event) {
+  const packet = parseEog(event.target.value);
+  if (!packet) {
+    addLog("eogLog", "패킷 형식 확인 필요 · " + event.target.value.byteLength + " bytes");
+    return;
+  }
+  if (packet.timingError) {
+    addLog("eogLog", "샘플링 타이밍 오류 · 기준 측정을 다시 시작합니다");
+    el("eogStatus").innerHTML = '<span class="status-dot"></span> 샘플링 오류';
+    resetEogDetector("샘플링 오류 · XIAO와 BLE 확인");
+    return;
+  }
+
+  if (expectedEogSequence !== null && packet.index !== expectedEogSequence) {
+    addLog("eogLog", "샘플 누락 · 기준 측정을 다시 시작합니다");
+    resetEogDetector("샘플 누락 · 정면 기준 재측정");
+  }
+  expectedEogSequence = (packet.index + packet.samples.length) >>> 0;
+
+  addLog("eogLog", "index " + packet.index + " · ADC " + packet.samples.join(", "));
+  el("eogStatus").innerHTML = '<span class="status-dot"></span> 수신 중 · ' + packet.index;
+  packet.samples.forEach(processEogSample);
+}
 function announce(side,detail){const now=Date.now();if(side===lastSpoken&&now-lastSpokenAt<2500)return;lastSpoken=side;lastSpokenAt=now;const distanceMatch=/,(\d{1,3})$/.exec(detail);const distance=distanceMatch?Math.round(Number(distanceMatch[1])/100*10)/10:null;const phrase=side==='BOTH'?'양쪽 장애물, 주의하세요.':names[side]+' '+(distance===null?'':'약 '+distance+'미터 앞, ')+'주의하세요.';el('homeMsg').textContent=phrase;el('homeIcon').textContent=side==='LEFT'?'←':side==='RIGHT'?'→':'↔';el('homeDetail').textContent=detail;syncOverview();if(el('audio'))el('audio').textContent='';if(!window.speechSynthesis)return;const voice=new SpeechSynthesisUtterance(phrase);voice.lang='ko-KR';voice.rate=speechRate;voice.volume=speechVolume;voice.pitch=1;speechSynthesis.cancel();speechSynthesis.speak(voice);}
 document.querySelectorAll('[data-side]').forEach(button=>button.onclick=()=>announce(button.dataset.side,'버튼 테스트'));
 el('speechVolume').oninput=event=>{speechVolume=Number(event.target.value);el('volumeValue').textContent=Math.round(speechVolume*100)+'%';};el('speechRate').oninput=event=>{speechRate=Number(event.target.value);el('rateValue').textContent=speechRate.toFixed(2)+'×';};
-function disconnected(event){if(event.target!==activeDevice)return;activeDevice=null;['homeConnect','distanceConnect','eogConnect'].forEach(id=>{el(id).textContent=id==='homeConnect'?'기기 연결':id==='distanceConnect'?'거리센서 연결':'EOG 연결';});['homeStatus','distanceStatus','eogStatus'].forEach(id=>{el(id).className='status-line';el(id).innerHTML='<span class="status-dot"></span> 연결 대기 중';});guidanceRunning=false;el('runToggle').disabled=true;el('runToggle').textContent='안내 시작';el('runToggle').classList.remove('stop');el('topState').textContent='대기 중';el('topState').classList.remove('running');}
-async function connectIntegrated(){const button=el('homeConnect');if(activeDevice?.gatt.connected){activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){el('homeStatus').textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:[{services:[distanceService]},{services:[eogService]}],optionalServices:[distanceService,eogService]});activeDevice=selected;selected.__kind='integrated';selected.addEventListener('gattserverdisconnected',disconnected);el('homeStatus').innerHTML='<span class="status-dot"></span> 두 센서 연결 확인 중…';const server=await selected.gatt.connect();let gotDistance=false;let gotEog=false;try{const svc=await server.getPrimaryService(distanceService);const chr=await svc.getCharacteristic(distanceCharacteristic);chr.addEventListener('characteristicvaluechanged',receivedDistance);await chr.startNotifications();gotDistance=true;}catch(_){}try{const svc=await server.getPrimaryService(eogService);const chr=await svc.getCharacteristic(eogCharacteristic);chr.addEventListener('characteristicvaluechanged',receivedEog);await chr.startNotifications();gotEog=true;}catch(_){}if(!gotDistance||!gotEog)throw new Error('BOTH_SERVICES_REQUIRED');integratedReady=true;button.textContent='연결 해제';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> 거리센서 · EOG 연결됨';el('topState').textContent='연결됨';el('runToggle').disabled=false;el('distanceStatus').className='status-line connected';el('distanceStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';el('eogStatus').className='status-line connected';el('eogStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;integratedReady=false;el('homeStatus').className='status-line error';el('homeStatus').innerHTML='<span class="status-dot"></span> 통합 스케치의 두 서비스가 필요합니다.';}finally{button.disabled=false;}}
-async function connect(kind){const isEog=kind==='eog';const service=isEog?eogService:distanceService;const characteristic=isEog?eogCharacteristic:distanceCharacteristic;const button=el(isEog?'eogConnect':'distanceConnect');const status=el(isEog?'eogStatus':'distanceStatus');if(activeDevice?.gatt.connected){if(activeDevice.__kind!==kind){status.innerHTML='<span class="status-dot"></span> 다른 BLE 연결을 먼저 해제하세요.';return;}activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){status.textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:[{services:[service]}],optionalServices:[service]});activeDevice=selected;selected.__kind=kind;selected.addEventListener('gattserverdisconnected',disconnected);status.innerHTML='<span class="status-dot"></span> 연결 중…';const server=await selected.gatt.connect();const primary=await server.getPrimaryService(service);const characteristicObject=await primary.getCharacteristic(characteristic);characteristicObject.addEventListener('characteristicvaluechanged',isEog?receivedEog:receivedDistance);await characteristicObject.startNotifications();button.textContent='연결 해제';status.className='status-line connected';status.innerHTML='<span class="status-dot"></span> 연결됨 · 데이터 수신 중';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> BLE 연결됨';el('homeConnect').textContent='연결 해제';el('topState').textContent='연결됨';el('runToggle').disabled=false;}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;status.className='status-line error';status.innerHTML='<span class="status-dot"></span> 연결 실패 · 기기 전원과 다른 연결을 확인하세요.';}finally{button.disabled=false;}}
+function disconnected(event){if(event.target!==activeDevice)return;resetEogDetector('BLE 연결 후 정면 2초 기준 측정');activeDevice=null;['homeConnect','distanceConnect','eogConnect'].forEach(id=>{el(id).textContent=id==='homeConnect'?'기기 연결':id==='distanceConnect'?'거리센서 연결':'EOG 연결';});['homeStatus','distanceStatus','eogStatus'].forEach(id=>{el(id).className='status-line';el(id).innerHTML='<span class="status-dot"></span> 연결 대기 중';});guidanceRunning=false;el('runToggle').disabled=true;el('runToggle').textContent='안내 시작';el('runToggle').classList.remove('stop');el('topState').textContent='대기 중';el('topState').classList.remove('running');}
+async function connectIntegrated(){const button=el('homeConnect');if(activeDevice?.gatt.connected){activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){el('homeStatus').textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:[{services:[distanceService]},{services:[eogService]}],optionalServices:[distanceService,eogService]});activeDevice=selected;selected.__kind='integrated';selected.addEventListener('gattserverdisconnected',disconnected);el('homeStatus').innerHTML='<span class="status-dot"></span> 두 센서 연결 확인 중…';const server=await selected.gatt.connect();let gotDistance=false;let gotEog=false;try{const svc=await server.getPrimaryService(distanceService);const chr=await svc.getCharacteristic(distanceCharacteristic);chr.addEventListener('characteristicvaluechanged',receivedDistance);await chr.startNotifications();gotDistance=true;}catch(_){}try{const svc=await server.getPrimaryService(eogService);const chr=await svc.getCharacteristic(eogCharacteristic);resetEogDetector();chr.addEventListener('characteristicvaluechanged',receivedEog);await chr.startNotifications();gotEog=true;}catch(_){}if(!gotDistance||!gotEog)throw new Error('BOTH_SERVICES_REQUIRED');integratedReady=true;button.textContent='연결 해제';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> 거리센서 · EOG 연결됨';el('topState').textContent='연결됨';el('runToggle').disabled=false;el('distanceStatus').className='status-line connected';el('distanceStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';el('eogStatus').className='status-line connected';el('eogStatus').innerHTML='<span class="status-dot"></span> 통합 보드 수신 중';}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;integratedReady=false;el('homeStatus').className='status-line error';el('homeStatus').innerHTML='<span class="status-dot"></span> 통합 스케치의 두 서비스가 필요합니다.';}finally{button.disabled=false;}}
+async function connect(kind){const isEog=kind==='eog';const service=isEog?eogService:distanceService;const characteristic=isEog?eogCharacteristic:distanceCharacteristic;const button=el(isEog?'eogConnect':'distanceConnect');const status=el(isEog?'eogStatus':'distanceStatus');if(activeDevice?.gatt.connected){if(activeDevice.__kind!==kind){status.innerHTML='<span class="status-dot"></span> 다른 BLE 연결을 먼저 해제하세요.';return;}activeDevice.gatt.disconnect();return;}if(!navigator.bluetooth){status.textContent='Bluefy에서 HTTPS 주소로 열어 주세요.';return;}button.disabled=true;let selected;try{selected=await navigator.bluetooth.requestDevice({filters:[{services:[service]}],optionalServices:[service]});activeDevice=selected;selected.__kind=kind;selected.addEventListener('gattserverdisconnected',disconnected);status.innerHTML='<span class="status-dot"></span> 연결 중…';const server=await selected.gatt.connect();const primary=await server.getPrimaryService(service);const characteristicObject=await primary.getCharacteristic(characteristic);if(isEog)resetEogDetector();characteristicObject.addEventListener('characteristicvaluechanged',isEog?receivedEog:receivedDistance);await characteristicObject.startNotifications();button.textContent='연결 해제';status.className='status-line connected';status.innerHTML='<span class="status-dot"></span> 연결됨 · 데이터 수신 중';el('homeStatus').className='status-line connected';el('homeStatus').innerHTML='<span class="status-dot"></span> BLE 연결됨';el('homeConnect').textContent='연결 해제';el('topState').textContent='연결됨';el('runToggle').disabled=false;}catch(error){if(selected?.gatt.connected)selected.gatt.disconnect();activeDevice=null;status.className='status-line error';status.innerHTML='<span class="status-dot"></span> 연결 실패 · 기기 전원과 다른 연결을 확인하세요.';}finally{button.disabled=false;}}
 el('homeConnect').onclick=connectIntegrated;
 el('runToggle').onclick=()=>{guidanceRunning=!guidanceRunning;el('runToggle').textContent=guidanceRunning?'안내 중단':'안내 시작';el('runToggle').classList.toggle('stop',guidanceRunning);el('topState').textContent=guidanceRunning?'안내 중':'연결됨';el('topState').classList.toggle('running',guidanceRunning);el('homeDetail').textContent=guidanceRunning?'시선 반대쪽 장애물 안내 중':'안내가 중단되었습니다.';};el('distanceConnect').onclick=()=>connect('distance');el('eogConnect').onclick=()=>connect('eog');
 </script>
