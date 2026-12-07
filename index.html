@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EOG Walk · 장애물 안내</title>
+<style>
+:root{color-scheme:light;--ink:#172b3a;--muted:#728294;--blue:#1769d2;--blue-dark:#104da0;--line:#e2eaf2;--bg:#edf3f8;--white:#fff;--warn:#d94837}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",system-ui,sans-serif}main{width:min(100%,560px);margin:auto;padding:24px 18px 38px}.top{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 20px}.brand{display:flex;align-items:center;gap:11px}.mark{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:#dceaff;color:var(--blue);font-size:24px}.eyebrow{font-size:11px;letter-spacing:.09em;color:var(--muted);font-weight:750;text-transform:uppercase}.top h1{font-size:24px;line-height:1.2;margin:2px 0 0;letter-spacing:-.04em}.pill{border:1px solid var(--line);background:var(--white);border-radius:99px;padding:7px 11px;color:#48627d;font-size:12px;font-weight:700}.hero{padding:22px;border-radius:24px;background:linear-gradient(145deg,#2178e5,#1252a5);color:white;box-shadow:0 12px 30px #1453a522}.hero .eyebrow{color:#d4e6ff}.hero h2{font-size:21px;margin:5px 0 4px;letter-spacing:-.02em}.hero p{margin:0;color:#e0edff;font-size:14px}.connect{display:flex;align-items:center;gap:12px;margin-top:20px}.button{border:0;border-radius:13px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer}.connect .button{background:white;color:var(--blue-dark);flex:1}.status-dot{width:9px;height:9px;border-radius:50%;background:#c8dafa;box-shadow:0 0 0 4px #ffffff20;flex:none}.status-line{font-size:12px;color:#f0f6ff;display:flex;align-items:center;gap:9px}.status-line.connected .status-dot{background:#83f0ad}.status-line.error .status-dot{background:#ffd08a}.card{background:var(--white);border:1px solid #e7edf3;border-radius:20px;padding:18px;margin-top:15px;box-shadow:0 5px 18px #18375308}.card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}.card h2{font-size:15px;margin:0;letter-spacing:-.02em}.sub{font-size:12px;color:var(--muted)}.result{min-height:108px;border-radius:16px;background:#f4f7fb;padding:16px;display:flex;align-items:center;gap:15px}.result-icon{width:54px;height:54px;border-radius:17px;background:#dceaff;color:var(--blue);display:grid;place-items:center;font-size:28px;font-weight:800;flex:none}.result-main{font-size:21px;font-weight:780;letter-spacing:-.04em}.result-detail{font-size:12px;color:var(--muted);margin-top:3px}.tests{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.tests button{background:#f2f6fb;color:#1d5aa2;border:1px solid var(--line);padding:12px 6px}.tests button:active,.button:active{transform:scale(.98)}button:disabled{opacity:.55}.foot{margin:15px 4px 0;color:var(--muted);font-size:12px;text-align:center}#audio{margin:10px 0 0;min-height:18px;color:var(--muted);font-size:12px}p{overflow-wrap:anywhere}
+</style>
+<main>
+<header class="top"><div class="brand"><div class="mark" aria-hidden="true">➤</div><div><div class="eyebrow">WALK NAVIGATION</div><h1>보행 길안내</h1></div></div><div class="pill">● 안내 준비</div></header>
+<section class="hero"><div class="eyebrow">NAVIGATION</div><h2>목적지까지 안전하게</h2><p>주변 장애물을 감지해 방향을 안내합니다.</p><div class="connect"><button class="button" id="connect">기기 연결</button><div class="status-line" id="status" role="status"><span class="status-dot"></span> 연결 대기 중</div></div></section>
+<section class="card" aria-live="polite"><div class="card-head"><h2>다음 안내</h2><span class="sub">실시간 경로</span></div><div class="result"><div class="result-icon" id="resultIcon" aria-hidden="true">↑</div><div><div class="result-main" id="msg">앞쪽을 확인하며 이동하세요</div><div class="result-detail" id="source">센서 연결 후 주변을 안내합니다.</div></div></div></section>
+<section class="card"><div class="card-head"><h2>음성 안내 테스트</h2><span class="sub">방향을 눌러 확인</span></div><div class="tests"><button class="button" data-side="LEFT">왼쪽</button><button class="button" data-side="RIGHT">오른쪽</button><button class="button" data-side="BOTH">양쪽</button></div><p id="audio" role="status"></p></section>
+<p class="foot">음성으로 장애물 방향을 안내합니다.</p></main>
+<script>
+'use strict';
+const service='6f810001-7645-4a30-9b00-0123456789ab';
+const characteristic='6f810002-7645-4a30-9b00-0123456789ab';
+const names={LEFT:'왼쪽',RIGHT:'오른쪽',BOTH:'양쪽'};
+// 거리센서 경고를 받고 있다. EOG 모델을 준비하면 판정 함수를 이 흐름에 추가한다.
+const el=id=>document.getElementById(id);
+let device=null;
+let lastSpoken='';
+let lastSpokenAt=0;
+function parseAlert(raw){
+  const match=/^(LEFT|RIGHT|BOTH)(?:,(\d{1,3}))?$/.exec(raw.trim());
+  if(!match || (match[1]!=='BOTH' && match[2]===undefined))return null;
+  if(match[2]!==undefined && Number(match[2])>200)return null;
+  return {side:match[1],cm:match[2]===undefined?null:Number(match[2])};
+}
+function announce(side,detail){
+  const now=Date.now();
+  if(side===lastSpoken && now-lastSpokenAt<2500)return;
+  lastSpoken=side;
+  lastSpokenAt=now;
+  const phrase=names[side]+'에 장애물이 있어요.';
+  el('msg').textContent=phrase;
+  el('resultIcon').textContent=side==='LEFT'?'←':side==='RIGHT'?'→':'↔';
+  el('source').textContent=detail;
+  el('audio').textContent='';
+  if(!window.speechSynthesis){el('audio').textContent='이 브라우저에서 음성을 지원하지 않아요.';return;}
+  const voice=new SpeechSynthesisUtterance(phrase);
+  voice.lang='ko-KR';
+  voice.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))el('audio').textContent='음성 테스트 버튼을 누르고 휴대폰 음량을 확인하세요.'};
+  speechSynthesis.cancel();speechSynthesis.speak(voice);
+}
+document.querySelectorAll('[data-side]').forEach(button=>button.onclick=()=>announce(button.dataset.side,'버튼 테스트'));
+function received(event){
+  const data=event.target.value;
+  const raw=new TextDecoder().decode(data).trim();
+  if(raw==='READY' || raw==='RESET' || raw.endsWith(' RESET'))return;
+  const alert=parseAlert(raw);
+  if(alert)announce(alert.side,'보드 수신 · '+raw);
+}
+function ended(event){
+  if(event.target!==device)return;
+  device=null;
+  el('connect').textContent='기기 연결';
+  el('status').innerHTML='<span class="status-dot"></span> 연결이 종료됐어요.';
+}
+el('connect').onclick=async()=>{
+  if(device?.gatt.connected){device.gatt.disconnect();return;}
+  if(!navigator.bluetooth){el('status').textContent='아이폰에서는 Bluefy에서 HTTPS 주소를 열어 주세요.';return;}
+  const button=el('connect');button.disabled=true;
+  let selected;
+  try{
+    selected=await navigator.bluetooth.requestDevice({filters:[{services:[service]},{name:'EOG-WALK'}],optionalServices:[service]});
+    device=selected;
+    selected.addEventListener('gattserverdisconnected',ended,{once:true});
+    el('status').textContent='경고 알림에 연결 중…';
+    const server=await selected.gatt.connect();
+    const channel=await server.getPrimaryService(service);
+    const alerts=await channel.getCharacteristic(characteristic);
+    alerts.addEventListener('characteristicvaluechanged',received);
+    await alerts.startNotifications();
+    button.textContent='연결 해제';el('status').innerHTML='<span class="status-dot"></span> 연결됨 · 알림 수신 중'; el('status').className='status-line connected';
+  }catch(error){
+    device=null;
+    if(selected){selected.removeEventListener('gattserverdisconnected',ended);if(selected.gatt.connected)selected.gatt.disconnect();}
+    button.textContent='기기 연결';el('status').innerHTML='<span class="status-dot"></span> 연결 실패 · 전원과 다른 연결을 확인하세요.'; el('status').className='status-line error';
+  }finally{button.disabled=false;}
+};
+</script></html>
