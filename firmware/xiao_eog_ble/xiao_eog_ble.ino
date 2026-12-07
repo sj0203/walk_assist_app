@@ -1,14 +1,19 @@
 // 250 Hz, 12-bit ADC streaming to the companion Bluefy page.
-// XIAO MG24 (BLE Silabs), Seeed nRF52 non-mbed or Espressif Arduino 3.x.
+// XIAO MG24 (BLE Arduino or BLE Silabs), Seeed nRF52 non-mbed or ESP32.
 #include <Arduino.h>
 #if defined(ARDUINO_BOARD_XIAO_MG24) || defined(ARDUINO_XIAO_MG24)
-#if !defined(ARDUINO_SILABS_STACK_BLE_SILABS) && !defined(BLE_STACK_SILABS)
-#error XIAO MG24: Select Tools > Protocol stack > BLE (Silabs).
-#endif
+#define EOG_MG24 1
+#if defined(ARDUINO_SILABS_STACK_BLE_ARDUINO) || defined(BLE_STACK_ARDUINO)
+#include <ArduinoBLE.h>
+#define EOG_MG24_ARDUINO 1
+#elif defined(ARDUINO_SILABS_STACK_BLE_SILABS) || defined(BLE_STACK_SILABS)
 #include <atomic>
 #include <cstring>
 #include <sl_bt_api.h>
-#define EOG_MG24 1
+#define EOG_MG24_SILABS 1
+#else
+#error XIAO MG24: Select Tools > Protocol stack > BLE (Arduino) or BLE (Silabs).
+#endif
 #elif defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED)
 #include <bluefruit.h>
 #define EOG_NRF52 1
@@ -20,10 +25,17 @@
 #endif
 
 namespace {
+#if defined(EOG_MG24_ARDUINO)
+// The original CSV recorder accepts this service and 5 ADC samples per packet.
+constexpr char DEVICE_NAME[] = "XIAO_EOG";
+constexpr char SERVICE_UUID[] = "19b10000-e8f2-537e-4f6c-d104768a1214";
+constexpr char NOTIFY_UUID[] = "19b10001-e8f2-537e-4f6c-d104768a1214";
+#else
 constexpr char DEVICE_NAME[] = "XIAO-EOG";
-#if !defined(EOG_MG24)
+#if !defined(EOG_MG24_SILABS)
 constexpr char SERVICE_UUID[] = "6b6f1000-92b2-4732-9baa-5d568a260e0f";
 constexpr char NOTIFY_UUID[] = "6b6f1001-92b2-4732-9baa-5d568a260e0f";
+#endif
 #endif
 #if defined(EOG_MG24)
 constexpr PinName ADC_PIN = PC0;  // MG24 D0/A0.
@@ -31,16 +43,25 @@ constexpr PinName ADC_PIN = PC0;  // MG24 D0/A0.
 constexpr int ADC_PIN = A0;
 #endif
 constexpr uint32_t SAMPLE_US = 4000;
+#if defined(EOG_MG24_ARDUINO)
+constexpr uint8_t BATCH_SIZE = 5;
+uint32_t sequence = 0;
+#else
 constexpr uint16_t MAGIC = 0xe001;
 constexpr uint8_t BATCH_SIZE = 8;
+uint16_t sequence = 0;
+#endif
 constexpr uint8_t PACKET_SIZE = 4 + BATCH_SIZE * 2;
 
 uint8_t packet[PACKET_SIZE];
 uint8_t filled = 0;
-uint16_t sequence = 0;
 uint32_t nextSampleUs = 0;
 
-#if defined(EOG_MG24)
+#if defined(EOG_MG24_ARDUINO)
+BLEService eogService(SERVICE_UUID);
+BLECharacteristic adcNotify(NOTIFY_UUID, BLENotify, PACKET_SIZE, true);
+bool advertisingReady = false;
+#elif defined(EOG_MG24_SILABS)
 // The Silicon Labs API expects UUIDs in little-endian byte order.
 constexpr uint8_t SERVICE_UUID[] = {
     0x0f, 0x0e, 0x26, 0x8a, 0x56, 0x5d, 0xaa, 0x9b,
@@ -115,6 +136,15 @@ void put16(uint8_t offset, uint16_t value) {
   packet[offset + 1] = static_cast<uint8_t>(value >> 8);
 }
 
+void writePacketStart() {
+#if defined(EOG_MG24_ARDUINO)
+  put16(0, static_cast<uint16_t>(sequence));
+  put16(2, static_cast<uint16_t>(sequence >> 16));
+#else
+  put16(2, sequence);
+#endif
+}
+
 void startBluetooth() {
 #if defined(EOG_MG24)
   // Enable the board's RF switch and select its built-in antenna.
@@ -122,6 +152,25 @@ void startBluetooth() {
   digitalWrite(PB4, LOW);
   pinMode(PB5, OUTPUT);
   digitalWrite(PB5, HIGH);
+#endif
+#if defined(EOG_MG24_ARDUINO)
+  Serial.begin(115200);
+  if (!BLE.begin()) {
+    Serial.println("MG24 EOG: ArduinoBLE initialization failed");
+    return;
+  }
+  BLE.setLocalName(DEVICE_NAME);
+  BLE.setDeviceName(DEVICE_NAME);
+  BLE.setAdvertisedService(eogService);
+  eogService.addCharacteristic(adcNotify);
+  BLE.addService(eogService);
+  adcNotify.writeValue(packet, PACKET_SIZE);
+  advertisingReady = BLE.advertise();
+  if (advertisingReady) {
+    Serial.println("MG24 EOG: XIAO_EOG advertising, 250 Hz stream");
+  } else {
+    Serial.println("MG24 EOG: BLE advertising failed");
+  }
 #elif defined(EOG_NRF52)
   Bluefruit.begin(1, 0);
   Bluefruit.setName(DEVICE_NAME);
@@ -137,7 +186,7 @@ void startBluetooth() {
   Bluefruit.Advertising.restartOnDisconnect(true);
   Bluefruit.Advertising.setInterval(32, 160);
   Bluefruit.Advertising.start(0);
-#else
+#elif !defined(EOG_MG24_SILABS)
   BLEDevice::init(DEVICE_NAME);
   server = BLEDevice::createServer();
   BLEService* service = server->createService(SERVICE_UUID);
@@ -153,7 +202,11 @@ void startBluetooth() {
 }
 
 bool connected() {
-#if defined(EOG_MG24)
+#if defined(EOG_MG24_ARDUINO)
+  if (!advertisingReady) return false;
+  BLE.poll();
+  return BLE.connected() && adcNotify.subscribed();
+#elif defined(EOG_MG24_SILABS)
   return subscribedConnection.load() != NO_SUBSCRIBER;
 #elif defined(EOG_NRF52)
   return Bluefruit.connected();
@@ -166,7 +219,9 @@ bool connected() {
 }
 
 void sendPacket() {
-#if defined(EOG_MG24)
+#if defined(EOG_MG24_ARDUINO)
+  adcNotify.writeValue(packet, PACKET_SIZE);
+#elif defined(EOG_MG24_SILABS)
   const uint8_t connection = subscribedConnection.load();
   if (connection != NO_SUBSCRIBER) {
     // A busy stack can drop a packet. The sample counter lets Bluefy detect it.
@@ -181,7 +236,7 @@ void sendPacket() {
 }
 }
 
-#if defined(EOG_MG24)
+#if defined(EOG_MG24_SILABS)
 void sl_bt_on_event(sl_bt_msg_t* event) {
   switch (SL_BT_MSG_ID(event->header)) {
     case sl_bt_evt_system_boot_id:
@@ -209,7 +264,9 @@ void sl_bt_on_event(sl_bt_msg_t* event) {
 void setup() {
   pinMode(ADC_PIN, INPUT);
   analogReadResolution(12);
+#if !defined(EOG_MG24_ARDUINO)
   put16(0, MAGIC);
+#endif
   startBluetooth();
   nextSampleUs = micros();
 }
@@ -236,7 +293,7 @@ void loop() {
     filled = 0;
   }
   nextSampleUs += SAMPLE_US;
-  if (filled == 0) put16(2, sequence);
+  if (filled == 0) writePacketStart();
   put16(4 + filled * 2, static_cast<uint16_t>(analogRead(ADC_PIN)));
   sequence++;
   filled++;

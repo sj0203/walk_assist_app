@@ -244,7 +244,7 @@ function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
 
 function updateEogConnectionCopy(connected) {
   const gazeCard = el("gazeLive").parentElement;
-  gazeCard.querySelector(".sub").textContent = connected ? "실시간 판정" : "분류 모델 연결 전";
+  gazeCard.querySelector(".sub").textContent = connected ? "학습 모델 판정" : "분류 모델 연결 전";
   gazeCard.querySelector(".hint").textContent = connected
     ? "연결 후 정면을 2초간 바라보면 좌우 시선을 판정합니다."
     : "ADC 수신은 표시하지만, 학습 모델을 연결하기 전에는 시선을 판정하지 않습니다.";
@@ -354,7 +354,7 @@ function processEogSample(value) {
   const count = eogClassifier.count;
   if (count <= EOG_SETUP_SAMPLES) {
     if (count === EOG_SETUP_SAMPLES) {
-      setGazeDisplay("정면 기준 설정 완료 · 좌우 시선 대기");
+      setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
     } else if (count % 25 === 0) {
       setGazeDisplay("정면 기준 측정 중 · " + count + "/" + EOG_SETUP_SAMPLES);
     }
