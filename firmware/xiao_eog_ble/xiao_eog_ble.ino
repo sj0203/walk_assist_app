@@ -27,7 +27,7 @@
 namespace {
 #if defined(EOG_MG24_ARDUINO)
 // The original CSV recorder accepts this service and 5 ADC samples per packet.
-constexpr char DEVICE_NAME[] = "XIAO_EOG";
+constexpr char DEVICE_NAME[] = "EOG-MG24";
 constexpr char SERVICE_UUID[] = "19b10000-e8f2-537e-4f6c-d104768a1214";
 constexpr char NOTIFY_UUID[] = "19b10001-e8f2-537e-4f6c-d104768a1214";
 #else
@@ -167,7 +167,7 @@ void startBluetooth() {
   adcNotify.writeValue(packet, PACKET_SIZE);
   advertisingReady = BLE.advertise();
   if (advertisingReady) {
-    Serial.println("MG24 EOG: XIAO_EOG advertising, 250 Hz stream");
+    Serial.println("MG24 EOG: EOG-MG24 advertising, 250 Hz stream");
   } else {
     Serial.println("MG24 EOG: BLE advertising failed");
   }
