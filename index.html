@@ -418,11 +418,15 @@ function calibrateEogFrame(frame) {
     } catch (error) {
       console.debug("EOG calibration applied for this session", error);
     }
-    addLog("eogLog", "보정 완료 · 진폭 ×" + gain.toFixed(2));
+    const result = "보정 완료 · 진폭 ×" + gain.toFixed(2);
+    el("gazeLive").parentElement.querySelector(".hint").textContent = result;
+    addLog("eogLog", result);
     setGazeDisplay("보정 완료 · 정면을 2초 유지하세요");
   } else {
-    addLog("eogLog", "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
-      " · 정면 변동 " + Math.round(state.quiet));
+    const result = "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
+      " · 정면 변동 " + Math.round(state.quiet);
+    el("gazeLive").parentElement.querySelector(".hint").textContent = result;
+    addLog("eogLog", result);
     setGazeDisplay("보정 실패 · 좌우 신호 확인");
   }
   eogCalibration = null;
