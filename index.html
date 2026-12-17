@@ -377,8 +377,8 @@ async function subscribeEog(server, onStage = () => {}) {
   notify.addEventListener("characteristicvaluechanged", receivedEog);
   try {
     onStage("ADC 알림 시작");
+    updateEogConnectionCopy(true);
     await notify.startNotifications();
-    if (eogStream?.notify === notify) updateEogConnectionCopy(true);
   } catch (error) {
     if (eogStream?.notify === notify) detachEogStream();
     throw error;
