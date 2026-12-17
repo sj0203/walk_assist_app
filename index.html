@@ -460,7 +460,13 @@ function processEogSample(value) {
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
       } else {
         setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
-        if (eogCalibrate) addLog("eogLog", "보정에는 계속 들어오는 실시간 ADC 신호가 필요합니다.");
+        if (eogCalibrate) {
+          const elapsed = performance.now() - eogStream.firstPacketAt;
+          const result = "보정 건너뜀 · 첫 500개 수신에 " + (elapsed / 1000).toFixed(2) +
+            "초. 연속 전송인지 확인하세요.";
+          el("gazeLive").parentElement.querySelector(".hint").textContent = result;
+          addLog("eogLog", result);
+        }
       }
     } else if (count % 25 === 0) {
       setGazeDisplay("정면 기준 측정 중 · " + count + "/" + EOG_SETUP_SAMPLES);
