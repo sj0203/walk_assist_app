@@ -86,6 +86,7 @@ const eogServices = eogProfiles.map(profile => profile.service);
 const eogFilters = [
   ...eogServices.map(service => ({services: [service]})),
   {name: "XIAO-EOG"},
+  {name: "EOG-MG24"},
   {name: "XIAO_EOG"}
 ];
 const names={LEFT:'왼쪽',RIGHT:'오른쪽',BOTH:'양쪽'};
@@ -357,7 +358,7 @@ async function subscribeEog(server, onStage = () => {}) {
   onStage("EOG 특성 확인");
   const notify = await findEogNotify(service, profile.notify);
   detachEogStream();
-  resetEogDetector();
+  resetEogDetector("첫 ADC 대기 · 수신 후 정면 2초 측정");
   const deviceId = activeDevice?.id || activeDevice?.name;
   const key = deviceId ? "eog-calibration:" + profile.service + ":" + deviceId : null;
   eogStream = {profile, notify, key, firstPacketAt: null, lastPacketAt: null, idleTimer: null};
