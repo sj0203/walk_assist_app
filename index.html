@@ -217,6 +217,7 @@ let eogStream = null;
 let expectedEogSequence = null;
 let eogCalibration = null;
 let eogResumeAfter = 0;
+let eogSetupComplete = false;
 
 function syncOverview(){
   const gazeSource=el('gazeLive');
@@ -241,10 +242,23 @@ function setGazeDisplay(message, state = "wait") {
 }
 
 function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
+  eogSetupComplete = false;
   eogClassifier.reset();
   expectedEogSequence = null;
   eogCalibration = null;
   eogResumeAfter = 0;
+  setGazeDisplay(message);
+}
+
+function recoverEogStream(message) {
+  if (!eogSetupComplete) {
+    resetEogDetector(message);
+    return;
+  }
+  eogClassifier.reset();
+  expectedEogSequence = null;
+  eogCalibration = null;
+  eogResumeAfter = EOG_MODEL.warmup;
   setGazeDisplay(message);
 }
 
@@ -428,13 +442,14 @@ function logEogScores(frame) {
 }
 
 function processEogSample(value) {
-  const muted = eogClassifier.count < Math.max(EOG_SETUP_SAMPLES, eogResumeAfter) ||
+  const muted = (!eogSetupComplete || eogClassifier.count < eogResumeAfter) ||
     eogCalibration !== null;
   const frame = eogClassifier.push(value, muted);
   if (eogCalibrate) logEogScores(frame);
   const count = eogClassifier.count;
-  if (count <= EOG_SETUP_SAMPLES) {
+  if (!eogSetupComplete) {
     if (count === EOG_SETUP_SAMPLES) {
+      eogSetupComplete = true;
       if (eogCalibrate && performance.now() - eogStream.firstPacketAt >= 1200) {
         eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, cued: false};
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
@@ -514,15 +529,15 @@ function receivedEog(event) {
   if (packet.timingError) {
     addLog("eogLog", "샘플링 타이밍 오류 · 기준 측정을 다시 시작합니다");
     el("eogStatus").innerHTML = '<span class="status-dot"></span> 샘플링 오류';
-    resetEogDetector("샘플링 오류 · XIAO와 BLE 확인");
+    recoverEogStream("샘플링 오류 · XIAO와 BLE 확인");
     return;
   }
   if (expectedEogSequence !== null && packet.index !== expectedEogSequence) {
     const nextRecording = profile.magic === null && expectedEogSequence === 5000 && packet.index === 0;
     const gap = (packet.index - expectedEogSequence + profile.sequenceRange) % profile.sequenceRange;
     if (!nextRecording && gap >= profile.sequenceRange / 2) return;
-    addLog("eogLog", nextRecording ? "새 기록 수신" : "샘플 누락 · 기준 측정을 다시 시작합니다");
-    resetEogDetector(nextRecording ? "새 기록 · 정면 기준 측정" : "샘플 누락 · 정면 기준 재측정");
+    addLog("eogLog", nextRecording ? "새 기록 수신" : "샘플 누락 · 연속 신호 구간을 다시 확보합니다");
+    recoverEogStream("신호 수신 재개 · 좌우 판정 준비 중");
   }
   expectedEogSequence = (packet.index + packet.samples.length) % profile.sequenceRange;
   trackEogPacket(eogStream);
