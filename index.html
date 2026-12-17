@@ -393,12 +393,12 @@ function calibrateEogFrame(frame) {
     return;
   }
   const right = state.peaks.length % 2 === 1;
-  if (phase < 2.8) {
+  if (phase < 4.9) {
     if (!state.cued) {
-      setGazeDisplay(right ? "보정 · 오른쪽 보기" : "보정 · 왼쪽 보기");
+      setGazeDisplay(right ? "보정 · 오른쪽 보기 · 정면 안내까지 유지" : "보정 · 왼쪽 보기 · 정면 안내까지 유지");
       state.cued = true;
     }
-    if (phase > 2.02 && Math.abs(frame.rawMotion) > Math.abs(state.peak)) state.peak = frame.rawMotion;
+    if (Math.abs(frame.rawMotion) > Math.abs(state.peak)) state.peak = frame.rawMotion;
     return;
   }
   state.peaks.push(state.peak * (right ? 1 : -1));
