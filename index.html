@@ -210,9 +210,13 @@ class Engine {
 // Preserve the original two-second center setup. These samples also
 // populate the past-only feature window before decisions are displayed.
 const EOG_SETUP_SAMPLES = 2 * EOG_MODEL.sampleRate;
+const EOG_IDLE_MS = 2500;
+const eogCalibrate = new URLSearchParams(location.search).get("calibrate") === "eog";
 const eogClassifier = new Engine(EOG_MODEL);
 let eogStream = null;
 let expectedEogSequence = null;
+let eogCalibration = null;
+let eogResumeAfter = 0;
 
 function syncOverview(){
   const gazeSource=el('gazeLive');
@@ -239,6 +243,8 @@ function setGazeDisplay(message, state = "wait") {
 function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
   eogClassifier.reset();
   expectedEogSequence = null;
+  eogCalibration = null;
+  eogResumeAfter = 0;
   setGazeDisplay(message);
 }
 
@@ -252,6 +258,7 @@ function updateEogConnectionCopy(connected) {
 
 function detachEogStream() {
   if (eogStream) {
+    clearTimeout(eogStream.idleTimer);
     eogStream.notify.removeEventListener("characteristicvaluechanged", receivedEog);
     eogStream = null;
     updateEogConnectionCopy(false);
@@ -337,7 +344,21 @@ async function subscribeEog(server, onStage = () => {}) {
   const notify = await findEogNotify(service, profile.notify);
   detachEogStream();
   resetEogDetector();
-  eogStream = {profile, notify};
+  const deviceId = activeDevice?.id || activeDevice?.name;
+  const key = deviceId ? "eog-calibration:" + profile.service + ":" + deviceId : null;
+  eogStream = {profile, notify, key, firstPacketAt: null, lastPacketAt: null, idleTimer: null};
+  eogClassifier.gain = 1;
+  eogClassifier.polarity = 1;
+  try {
+    const saved = key && JSON.parse(localStorage.getItem(key));
+    if (saved && Number.isFinite(saved.gain) && saved.gain >= 0.4 && saved.gain <= 3 &&
+        Math.abs(saved.polarity) === 1) {
+      eogClassifier.gain = saved.gain;
+      eogClassifier.polarity = saved.polarity;
+    }
+  } catch (error) {
+    console.debug("EOG calibration unavailable", error);
+  }
   notify.addEventListener("characteristicvaluechanged", receivedEog);
   try {
     onStage("ADC 알림 시작");
@@ -349,17 +370,85 @@ async function subscribeEog(server, onStage = () => {}) {
   }
 }
 
+function calibrateEogFrame(frame) {
+  const state = eogCalibration;
+  const phase = (eogClassifier.count - state.start) / EOG_MODEL.sampleRate;
+  if (phase < 1.9) {
+    if (phase > 1.4) state.quiet = Math.max(state.quiet, Math.abs(frame.rawMotion));
+    return;
+  }
+  const right = state.peaks.length % 2 === 1;
+  if (phase < 2.8) {
+    if (!state.cued) {
+      setGazeDisplay(right ? "보정 · 오른쪽 보기" : "보정 · 왼쪽 보기");
+      state.cued = true;
+    }
+    if (phase > 2.02 && Math.abs(frame.rawMotion) > Math.abs(state.peak)) state.peak = frame.rawMotion;
+    return;
+  }
+  state.peaks.push(state.peak * (right ? 1 : -1));
+  if (state.peaks.length < 4) {
+    Object.assign(state, {start: eogClassifier.count, cued: false, peak: 0});
+    setGazeDisplay("보정 · 정면으로 돌아오세요");
+    return;
+  }
+  const polarity = state.peaks.reduce((sum, value) => sum + value, 0) < 0 ? -1 : 1;
+  const peaks = state.peaks.map(value => value * polarity).sort((a, b) => a - b);
+  const gain = EOG_MODEL.referenceAmplitude / ((peaks[1] + peaks[2]) / 2);
+  if (peaks[0] >= Math.max(18, state.quiet * 1.6) && peaks[3] <= peaks[0] * 3 &&
+      gain >= 0.4 && gain <= 3) {
+    Object.assign(eogClassifier, {gain, polarity});
+    try {
+      if (eogStream.key) localStorage.setItem(eogStream.key, JSON.stringify({gain, polarity}));
+    } catch (error) {
+      console.debug("EOG calibration applied for this session", error);
+    }
+    addLog("eogLog", "보정 완료 · 진폭 ×" + gain.toFixed(2));
+    setGazeDisplay("보정 완료 · 정면을 2초 유지하세요");
+  } else {
+    addLog("eogLog", "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
+      " · 정면 변동 " + Math.round(state.quiet));
+    setGazeDisplay("보정 실패 · 좌우 신호 확인");
+  }
+  eogCalibration = null;
+  eogClassifier.resetDecision();
+  eogResumeAfter = eogClassifier.count + EOG_SETUP_SAMPLES;
+}
+
+function logEogScores(frame) {
+  if (!frame?.score) return;
+  const stats = eogStream.stats ??= {motion: 0, left: 0, right: 0};
+  stats.motion = Math.max(stats.motion, Math.abs(frame.rawMotion));
+  stats.left = Math.max(stats.left, frame.score[1]);
+  stats.right = Math.max(stats.right, frame.score[2]);
+  if (eogClassifier.count % EOG_MODEL.sampleRate !== 0) return;
+  addLog("eogLog", "최근 움직임 진폭 " + Math.round(stats.motion) +
+    " · 모델 최고 점수 좌 " + stats.left.toFixed(2) + " / 우 " + stats.right.toFixed(2));
+  eogStream.stats = null;
+}
+
 function processEogSample(value) {
-  const frame = eogClassifier.push(value, eogClassifier.count < EOG_SETUP_SAMPLES);
+  const muted = eogClassifier.count < Math.max(EOG_SETUP_SAMPLES, eogResumeAfter) ||
+    eogCalibration !== null;
+  const frame = eogClassifier.push(value, muted);
+  if (eogCalibrate) logEogScores(frame);
   const count = eogClassifier.count;
   if (count <= EOG_SETUP_SAMPLES) {
     if (count === EOG_SETUP_SAMPLES) {
-      setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
+      if (eogCalibrate && performance.now() - eogStream.firstPacketAt >= 1200) {
+        eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, cued: false};
+        setGazeDisplay("보정 시작 · 정면을 유지하세요");
+      } else {
+        setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
+        if (eogCalibrate) addLog("eogLog", "보정에는 계속 들어오는 실시간 ADC 신호가 필요합니다.");
+      }
     } else if (count % 25 === 0) {
       setGazeDisplay("정면 기준 측정 중 · " + count + "/" + EOG_SETUP_SAMPLES);
     }
     return;
   }
+  if (eogCalibration && frame) calibrateEogFrame(frame);
+  if (count === eogResumeAfter) setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
   if (!frame?.kind) return;
   const direction = frame.kind === 1 ? "왼쪽" : "오른쪽";
   setGazeDisplay(direction + " 움직임 감지", "safe");
@@ -392,6 +481,27 @@ function parseEog(data, profile) {
   return {index, samples};
 }
 function receivedDistance(event){const raw=new TextDecoder().decode(event.target.value).trim();if(raw==='READY'||raw==='RESET'||raw.endsWith(' RESET')){addLog('distanceLog',raw);return;}const alert=parseDistance(raw);if(alert)updateDistance(alert,raw);else addLog('distanceLog','무시한 메시지 · '+raw);}
+function trackEogPacket(stream) {
+  stream.lastPacketAt = performance.now();
+  stream.firstPacketAt ??= stream.lastPacketAt;
+  if (stream.idleTimer !== null) return;
+  function checkIdle() {
+    if (eogStream !== stream) return;
+    const remaining = EOG_IDLE_MS - (performance.now() - stream.lastPacketAt);
+    if (remaining > 0) {
+      stream.idleTimer = setTimeout(checkIdle, remaining);
+      return;
+    }
+    stream.idleTimer = null;
+    const message = expectedEogSequence === 5000 && stream.profile.magic === null
+      ? "index 4995 이후 ADC 수신 없음"
+      : "ADC 수신 일시 중단";
+    el("eogStatus").textContent = message;
+    addLog("eogLog", message);
+  }
+  stream.idleTimer = setTimeout(checkIdle, EOG_IDLE_MS);
+}
+
 function receivedEog(event) {
   if (!eogStream || event.target !== eogStream.notify) return;
   const {profile} = eogStream;
@@ -415,6 +525,7 @@ function receivedEog(event) {
     resetEogDetector(nextRecording ? "새 기록 · 정면 기준 측정" : "샘플 누락 · 정면 기준 재측정");
   }
   expectedEogSequence = (packet.index + packet.samples.length) % profile.sequenceRange;
+  trackEogPacket(eogStream);
   addLog("eogLog", "index " + packet.index + " · ADC " + packet.samples.join(", "));
   el("eogStatus").innerHTML = '<span class="status-dot"></span> 수신 중 · ' + packet.index;
   packet.samples.forEach(processEogSample);
