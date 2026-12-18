@@ -52,7 +52,7 @@
 </section>
 <section class="page" id="eogPage">
   <div class="hero"><div class="connect"><button class="button" id="eogConnect">EOG 단독 시험 연결</button><div class="status-line" id="eogStatus"><span class="status-dot"></span> 연결 대기 중</div></div></div>
-  <section class="card"><div class="card-head"><h2>ADC 수신 기록</h2><button class="sub clear" data-clear="eogLog">기록 지우기</button></div><div class="log" id="eogLog" aria-live="polite">EOG 데이터 대기 중</div></section>
+  <section class="card"><div class="card-head"><h2>ADC 수신 기록</h2><div><button class="sub clear" id="saveEogCsv" hidden disabled>ADC CSV 저장</button> <button class="sub clear" data-clear="eogLog">기록 지우기</button></div></div><div class="log" id="eogLog" aria-live="polite">EOG 데이터 대기 중</div></section>
   <section class="card"><div class="card-head"><h2>시선 방향</h2><span class="sub">분류 모델 연결 전</span></div><div class="live wait" id="gazeLive"><div class="live-label">현재 판정</div><div class="live-value">분류 모델 대기 중</div></div><p class="hint">ADC 수신은 표시하지만, 학습 모델을 연결하기 전에는 시선을 판정하지 않습니다.</p></section>
 </section>
 <section class="page" id="voicePage">
@@ -222,6 +222,44 @@ let eogResumeAfter = 0;
 const EOG_READY = "학습 모델 준비 완료 · 좌우 시선 대기";
 let eogReadyMessage = EOG_READY;
 let eogResultUntil = 0;
+const eogCsvEnabled = eogCalibrate || new URLSearchParams(location.search).get("record") === "eog";
+const EOG_CSV_LIMIT = 120 * EOG_MODEL.sampleRate;
+let eogCsvRows = [];
+const eogCsvButton = el("saveEogCsv");
+eogCsvButton.hidden = !eogCsvEnabled;
+
+function serializeEogCsv(rows) {
+  const header = "sample,index,receive_ms,adc,analysis_window,raw_motion,cue,result";
+  return "\uFEFF" + [header, ...rows.map(row => row.map(value =>
+    typeof value === "string" ? '"' + value.replace(/"/g, '""') + '"' : value ?? ""
+  ).join(","))].join("\r\n") + "\r\n";
+}
+
+eogCsvButton.onclick = async () => {
+  if (!eogCsvRows.length) return;
+  const csv = serializeEogCsv(eogCsvRows);
+  const filename = "eog-" + new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+  const type = "text/csv;charset=utf-8";
+  if (typeof File === "function" && navigator.canShare) {
+    const files = [new File([csv], filename, {type})];
+    if (navigator.canShare({files})) {
+      try {
+        await navigator.share({files});
+        return;
+      } catch (error) {
+        if (error.name === "AbortError") return;
+      }
+    }
+  }
+  const url = URL.createObjectURL(new Blob([csv], {type}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+};
 let eogSetupComplete = false;
 
 function syncOverview(){
@@ -370,6 +408,9 @@ async function subscribeEog(server, onStage = () => {}) {
   const notify = await findEogNotify(service, profile.notify);
   detachEogStream();
   resetEogDetector("첫 ADC 대기 · 수신 후 정면 2초 측정");
+  eogCsvRows = [];
+  eogCsvButton.disabled = true;
+  eogCsvButton.textContent = "ADC CSV 저장";
   const deviceId = activeDevice?.id || activeDevice?.name;
   const key = deviceId ? "eog-calibration:" + profile.service + ":" + deviceId : null;
   eogStream = {profile, notify, key, firstPacketAt: null, lastPacketAt: null, idleTimer: null};
@@ -408,20 +449,27 @@ function speakEogCue(text) {
 
 function reportEogCalibration(detail, readyMessage) {
   eogReadyMessage = readyMessage;
+  const row = eogCsvRows[eogCsvRows.length - 1];
+  if (row && eogCsvRows.length < EOG_CSV_LIMIT) row[7] = detail;
   el("gazeLive").parentElement.querySelector(".hint").textContent = detail;
   addLog("eogLog", detail);
 }
 
-function calibrateEogFrame(frame) {
+function calibrateEogFrame(frame, row) {
   const state = eogCalibration;
   const phase = (eogClassifier.count - state.start) / EOG_MODEL.sampleRate;
   if (phase < 1.9) {
-    if (phase > 1.4) state.quiet = Math.max(state.quiet, Math.abs(frame.rawMotion));
+    if (phase > 1.4) {
+      if (row) row[4] = "center_noise";
+      state.quiet = Math.max(state.quiet, Math.abs(frame.rawMotion));
+    }
     return;
   }
   const right = state.peaks.length % 2 === 1;
   if (phase < 4.9) {
+    if (row) row[4] = right ? "right" : "left";
     if (!state.cued) {
+      if (row) row[6] = right ? "right" : "left";
       setGazeDisplay(right ? "보정 · 오른쪽 보기 · 정면 안내까지 유지" : "보정 · 왼쪽 보기 · 정면 안내까지 유지");
       speakEogCue(right ? "우" : "좌");
       state.cued = true;
@@ -432,6 +480,7 @@ function calibrateEogFrame(frame) {
   state.peaks.push(state.peak * (right ? 1 : -1));
   if (state.peaks.length < 4) {
     Object.assign(state, {start: eogClassifier.count, cued: false, peak: 0});
+    if (row) row[6] = "center";
     setGazeDisplay("보정 · 정면으로 돌아오세요");
     speakEogCue("정면");
     return;
@@ -488,10 +537,11 @@ function logEogScores(frame) {
   eogStream.stats = null;
 }
 
-function processEogSample(value) {
+function processEogSample(value, row) {
   const muted = (!eogSetupComplete || eogClassifier.count < eogResumeAfter) ||
     eogCalibration !== null || eogResultUntil !== 0;
   const frame = eogClassifier.push(value, muted);
+  if (row && frame) row[5] = frame.rawMotion;
   if (eogCalibrate) logEogScores(frame);
   const count = eogClassifier.count;
   if (!eogSetupComplete) {
@@ -499,6 +549,7 @@ function processEogSample(value) {
       eogSetupComplete = true;
       if (eogCalibrate && performance.now() - eogStream.firstPacketAt >= 1200) {
         eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, cued: false};
+        if (row) row[6] = "center";
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
         speakEogCue("정면");
       } else {
@@ -519,7 +570,7 @@ function processEogSample(value) {
     }
     return;
   }
-  if (eogCalibration && frame) calibrateEogFrame(frame);
+  if (eogCalibration && frame) calibrateEogFrame(frame, row);
   if (eogResultUntil && performance.now() >= eogResultUntil && count >= eogResumeAfter) {
     eogResultUntil = 0;
     setGazeDisplay(eogReadyMessage);
@@ -606,7 +657,18 @@ function receivedEog(event) {
   trackEogPacket(eogStream);
   addLog("eogLog", "index " + packet.index + " · ADC " + packet.samples.join(", "));
   el("eogStatus").innerHTML = '<span class="status-dot"></span> 수신 중 · ' + packet.index;
-  packet.samples.forEach(processEogSample);
+  const receiveMs = eogStream.lastPacketAt - eogStream.firstPacketAt;
+  packet.samples.forEach((value, offset) => {
+    let row;
+    if (eogCsvEnabled && eogCsvRows.length < EOG_CSV_LIMIT) {
+      const index = (packet.index + offset) % profile.sequenceRange;
+      row = [eogCsvRows.length, index, receiveMs, value, null, null, null, null];
+      eogCsvRows.push(row);
+      if (eogCsvRows.length === 1) eogCsvButton.disabled = false;
+      if (eogCsvRows.length === EOG_CSV_LIMIT) eogCsvButton.textContent = "ADC CSV 저장 (120초 분량)";
+    }
+    processEogSample(value, row);
+  });
 }
 function announce(side,detail){const now=Date.now();if(side===lastSpoken&&now-lastSpokenAt<2500)return;lastSpoken=side;lastSpokenAt=now;const distanceMatch=/,(\d{1,3})$/.exec(detail);const distance=distanceMatch?Math.round(Number(distanceMatch[1])/100*10)/10:null;const phrase=side==='BOTH'?'양쪽 장애물, 주의하세요.':names[side]+' '+(distance===null?'':'약 '+distance+'미터 앞, ')+'주의하세요.';el('homeMsg').textContent=phrase;el('homeIcon').textContent=side==='LEFT'?'←':side==='RIGHT'?'→':'↔';el('homeDetail').textContent=detail;syncOverview();if(el('audio'))el('audio').textContent='';if(!window.speechSynthesis)return;const voice=new SpeechSynthesisUtterance(phrase);voice.lang='ko-KR';voice.rate=speechRate;voice.volume=speechVolume;voice.pitch=1;speechSynthesis.cancel();speechSynthesis.speak(voice);}
 document.querySelectorAll('[data-side]').forEach(button=>button.onclick=()=>announce(button.dataset.side,'버튼 테스트'));
