@@ -389,7 +389,7 @@ function speakEogCalibration(text) {
   if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
   const voice = new SpeechSynthesisUtterance(text);
   voice.lang = "ko-KR";
-  voice.rate = speechRate;
+  voice.rate = 1.4;
   voice.volume = speechVolume;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(voice);
@@ -406,7 +406,7 @@ function calibrateEogFrame(frame) {
   if (phase < 4.9) {
     if (!state.cued) {
       setGazeDisplay(right ? "보정 · 오른쪽 보기 · 정면 안내까지 유지" : "보정 · 왼쪽 보기 · 정면 안내까지 유지");
-      speakEogCalibration(right ? "오른쪽" : "왼쪽");
+      speakEogCalibration(right ? "우" : "좌");
       state.cued = true;
     }
     if (Math.abs(frame.rawMotion) > Math.abs(state.peak)) state.peak = frame.rawMotion;
