@@ -385,6 +385,16 @@ async function subscribeEog(server, onStage = () => {}) {
   }
 }
 
+function speakEogCalibration(text) {
+  if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
+  const voice = new SpeechSynthesisUtterance(text);
+  voice.lang = "ko-KR";
+  voice.rate = speechRate;
+  voice.volume = speechVolume;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(voice);
+}
+
 function calibrateEogFrame(frame) {
   const state = eogCalibration;
   const phase = (eogClassifier.count - state.start) / EOG_MODEL.sampleRate;
@@ -396,6 +406,7 @@ function calibrateEogFrame(frame) {
   if (phase < 4.9) {
     if (!state.cued) {
       setGazeDisplay(right ? "보정 · 오른쪽 보기 · 정면 안내까지 유지" : "보정 · 왼쪽 보기 · 정면 안내까지 유지");
+      speakEogCalibration(right ? "오른쪽" : "왼쪽");
       state.cued = true;
     }
     if (Math.abs(frame.rawMotion) > Math.abs(state.peak)) state.peak = frame.rawMotion;
@@ -405,6 +416,7 @@ function calibrateEogFrame(frame) {
   if (state.peaks.length < 4) {
     Object.assign(state, {start: eogClassifier.count, cued: false, peak: 0});
     setGazeDisplay("보정 · 정면으로 돌아오세요");
+    speakEogCalibration("정면");
     return;
   }
   const polarity = state.peaks.reduce((sum, value) => sum + value, 0) < 0 ? -1 : 1;
@@ -422,12 +434,14 @@ function calibrateEogFrame(frame) {
     el("gazeLive").parentElement.querySelector(".hint").textContent = result;
     addLog("eogLog", result);
     setGazeDisplay("보정 완료 · 정면을 2초 유지하세요");
+    speakEogCalibration("보정 완료. 정면");
   } else {
     const result = "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
       " · 정면 변동 " + Math.round(state.quiet);
     el("gazeLive").parentElement.querySelector(".hint").textContent = result;
     addLog("eogLog", result);
     setGazeDisplay("보정 실패 · 좌우 신호 확인");
+    speakEogCalibration("보정 실패. 정면");
   }
   eogCalibration = null;
   eogClassifier.resetDecision();
@@ -458,6 +472,7 @@ function processEogSample(value) {
       if (eogCalibrate && performance.now() - eogStream.firstPacketAt >= 1200) {
         eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, cued: false};
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
+        speakEogCalibration("정면");
       } else {
         setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
         if (eogCalibrate) {
@@ -604,6 +619,7 @@ async function connect(kind) {
   button.disabled = true;
   let selected;
   try {
+    if (isEog && eogCalibrate) speakEogCalibration("보정 기기를 선택하세요");
     selected = await navigator.bluetooth.requestDevice({
       filters: isEog ? eogFilters : [{services: [distanceService]}],
       optionalServices: isEog ? eogServices : [distanceService]
