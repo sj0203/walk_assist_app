@@ -620,7 +620,7 @@ async function connect(kind) {
   button.disabled = true;
   let selected;
   try {
-    if (isEog && eogCalibrate) speakEogCue("보정 기기를 선택하세요");
+    if (isEog) speakEogCue(eogCalibrate ? "보정 기기를 선택하세요" : "EOG 연결");
     selected = await navigator.bluetooth.requestDevice({
       filters: isEog ? eogFilters : [{services: [distanceService]}],
       optionalServices: isEog ? eogServices : [distanceService]
