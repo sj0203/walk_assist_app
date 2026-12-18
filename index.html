@@ -664,7 +664,13 @@ function receivedEog(event) {
     const nextRecording = profile.magic === null && expectedEogSequence === 5000 && packet.index === 0;
     const gap = (packet.index - expectedEogSequence + profile.sequenceRange) % profile.sequenceRange;
     if (!nextRecording && gap >= profile.sequenceRange / 2) return;
-    if (eogCalibration && !nextRecording && gap <= EOG_CALIBRATION_SHORT_GAP) {
+    if (eogCalibration && nextRecording) {
+      const result = "보정 중단 · 5,000개 버퍼 기록이 반복 재생됨";
+      reportEogCalibration(result, result);
+      speakEogCue("보정 중단. 버퍼 기록이 반복 재생됩니다.");
+      eogCalibration = null;
+      recoverEogStream(result);
+    } else if (eogCalibration && gap <= EOG_CALIBRATION_SHORT_GAP && !nextRecording) {
       addLog("eogLog", "샘플 " + gap + "개 누락 · 보정 계속");
     } else {
       addLog("eogLog", nextRecording ? "새 기록 수신" : "샘플 " + gap + "개 누락 · 연속 구간 다시 확보");
