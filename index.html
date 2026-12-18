@@ -219,6 +219,8 @@ let eogStream = null;
 let expectedEogSequence = null;
 let eogCalibration = null;
 let eogResumeAfter = 0;
+const EOG_READY = "학습 모델 준비 완료 · 좌우 시선 대기";
+let eogReadyMessage = EOG_READY;
 let eogSetupComplete = false;
 
 function syncOverview(){
@@ -249,6 +251,7 @@ function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
   expectedEogSequence = null;
   eogCalibration = null;
   eogResumeAfter = 0;
+  eogReadyMessage = EOG_READY;
   setGazeDisplay(message);
 }
 
@@ -259,6 +262,10 @@ function recoverEogStream(message) {
   }
   eogClassifier.reset();
   expectedEogSequence = null;
+  if (eogCalibration) {
+    reportEogCalibration("보정 중단 · ADC 수신 끊김", "보정 중단 · 재연결 후 다시 보정");
+    speakEogCue("보정 중단");
+  }
   eogCalibration = null;
   eogResumeAfter = EOG_MODEL.warmup;
   setGazeDisplay(message);
@@ -268,7 +275,8 @@ function updateEogConnectionCopy(connected) {
   const gazeCard = el("gazeLive").parentElement;
   gazeCard.querySelector(".sub").textContent = connected ? "학습 모델 판정" : "분류 모델 연결 전";
   gazeCard.querySelector(".hint").textContent = connected
-    ? "연결 후 정면을 2초간 바라보면 좌우 시선을 판정합니다."
+    ? (eogCalibrate ? "정면 2초 측정 후 좌우 보정을 시작합니다."
+      : "좌우 보정은 보정 링크에서 시작할 수 있습니다.")
     : "ADC 수신은 표시하지만, 학습 모델을 연결하기 전에는 시선을 판정하지 않습니다.";
 }
 
@@ -396,6 +404,12 @@ function speakEogCue(text) {
   window.speechSynthesis.speak(voice);
 }
 
+function reportEogCalibration(detail, readyMessage) {
+  eogReadyMessage = readyMessage;
+  el("gazeLive").parentElement.querySelector(".hint").textContent = detail;
+  addLog("eogLog", detail);
+}
+
 function calibrateEogFrame(frame) {
   const state = eogCalibration;
   const phase = (eogClassifier.count - state.start) / EOG_MODEL.sampleRate;
@@ -436,15 +450,13 @@ function calibrateEogFrame(frame) {
       console.debug("EOG calibration applied for this session", error);
     }
     const result = (eogSensitive ? "고감도 시험 보정 완료" : "보정 완료") + " · 진폭 ×" + gain.toFixed(2);
-    el("gazeLive").parentElement.querySelector(".hint").textContent = result;
-    addLog("eogLog", result);
-    setGazeDisplay("보정 완료 · 정면을 2초 유지하세요");
+    reportEogCalibration(result, result + " · 좌우 시선 대기");
+    setGazeDisplay(result + " · 정면을 2초 유지하세요");
     speakEogCue("보정 완료. 정면");
   } else {
     const result = "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
       " · 정면 변동 " + Math.round(state.quiet);
-    el("gazeLive").parentElement.querySelector(".hint").textContent = result;
-    addLog("eogLog", result);
+    reportEogCalibration(result, "보정 실패 · 좌우 시선 대기");
     setGazeDisplay("보정 실패 · 좌우 신호 확인");
     speakEogCue("보정 실패. 정면");
   }
@@ -480,14 +492,14 @@ function processEogSample(value) {
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
         speakEogCue("정면");
       } else {
-        setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
         if (eogCalibrate) {
           const elapsed = performance.now() - eogStream.firstPacketAt;
           const result = "보정 건너뜀 · 첫 500개 수신에 " + (elapsed / 1000).toFixed(2) +
             "초. 연속 전송인지 확인하세요.";
-          el("gazeLive").parentElement.querySelector(".hint").textContent = result;
-          addLog("eogLog", result);
+          reportEogCalibration(result, "보정 건너뜀 · 좌우 시선 대기");
+          speakEogCue("보정 건너뜀");
         }
+        setGazeDisplay(eogReadyMessage);
       }
     } else if (count % 25 === 0) {
       setGazeDisplay("정면 기준 측정 중 · " + count + "/" + EOG_SETUP_SAMPLES);
@@ -495,7 +507,7 @@ function processEogSample(value) {
     return;
   }
   if (eogCalibration && frame) calibrateEogFrame(frame);
-  if (count === eogResumeAfter) setGazeDisplay("학습 모델 준비 완료 · 좌우 시선 대기");
+  if (count === eogResumeAfter) setGazeDisplay(eogReadyMessage);
   if (!frame?.kind) return;
   const direction = frame.kind === 1 ? "왼쪽" : "오른쪽";
   setGazeDisplay(direction + " 움직임 감지", "safe");
