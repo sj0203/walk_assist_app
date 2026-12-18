@@ -221,6 +221,7 @@ let eogCalibration = null;
 let eogResumeAfter = 0;
 const EOG_READY = "학습 모델 준비 완료 · 좌우 시선 대기";
 let eogReadyMessage = EOG_READY;
+let eogResultUntil = 0;
 let eogSetupComplete = false;
 
 function syncOverview(){
@@ -252,6 +253,7 @@ function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
   eogCalibration = null;
   eogResumeAfter = 0;
   eogReadyMessage = EOG_READY;
+  eogResultUntil = 0;
   setGazeDisplay(message);
 }
 
@@ -439,8 +441,14 @@ function calibrateEogFrame(frame) {
   const gain = EOG_MODEL.referenceAmplitude / ((peaks[1] + peaks[2]) / 2);
   const minimumPeak = eogSensitive ? Math.max(10, state.quiet * 1.8) : Math.max(18, state.quiet * 1.6);
   const maximumGain = eogSensitive ? 10 : 3;
-  if (peaks[0] >= minimumPeak && peaks[3] <= peaks[0] * 3 &&
-      gain >= 0.4 && gain <= maximumGain) {
+  const failure = peaks[0] <= 0 && peaks[0] > -minimumPeak
+    ? "일부 동작의 방향 신호가 약함"
+    : peaks[0] <= 0 ? "좌우 신호 방향이 일관되지 않음"
+    : peaks[0] < minimumPeak ? "좌우 신호가 기준보다 약함"
+    : peaks[3] > peaks[0] * 3 ? "반복 동작의 진폭 차이가 큼"
+    : gain < 0.4 || gain > maximumGain ? "필요한 증폭이 보정 범위를 벗어남"
+    : "";
+  if (!failure) {
     Object.assign(eogClassifier, {gain, polarity});
     try {
       if (eogStream.key && !eogSensitive) {
@@ -454,15 +462,17 @@ function calibrateEogFrame(frame) {
     setGazeDisplay(result + " · 정면을 2초 유지하세요");
     speakEogCue("보정 완료. 정면");
   } else {
-    const result = "보정 실패 · 좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
-      " · 정면 변동 " + Math.round(state.quiet);
-    reportEogCalibration(result, "보정 실패 · 좌우 시선 대기");
-    setGazeDisplay("보정 실패 · 좌우 신호 확인");
-    speakEogCue("보정 실패. 정면");
+    const result = "보정 실패 · " + failure;
+    reportEogCalibration(result + " (좌우 진폭 " + state.peaks.map(Math.round).join(", ") +
+      ", 정면 변동 " + Math.round(state.quiet) + ", 최소 기준 " + Math.ceil(minimumPeak) + ")",
+      "보정 실패 · 좌우 시선 대기");
+    setGazeDisplay(result);
+    speakEogCue("보정 실패. " + failure + ". 정면");
   }
   eogCalibration = null;
   eogClassifier.resetDecision();
   eogResumeAfter = eogClassifier.count + EOG_SETUP_SAMPLES;
+  eogResultUntil = performance.now() + 5000;
 }
 
 function logEogScores(frame) {
@@ -480,7 +490,7 @@ function logEogScores(frame) {
 
 function processEogSample(value) {
   const muted = (!eogSetupComplete || eogClassifier.count < eogResumeAfter) ||
-    eogCalibration !== null;
+    eogCalibration !== null || eogResultUntil !== 0;
   const frame = eogClassifier.push(value, muted);
   if (eogCalibrate) logEogScores(frame);
   const count = eogClassifier.count;
@@ -497,9 +507,12 @@ function processEogSample(value) {
           const result = "보정 건너뜀 · 첫 500개 수신에 " + (elapsed / 1000).toFixed(2) +
             "초. 연속 전송인지 확인하세요.";
           reportEogCalibration(result, "보정 건너뜀 · 좌우 시선 대기");
-          speakEogCue("보정 건너뜀");
+          setGazeDisplay("보정 건너뜀 · ADC가 실시간보다 빠르게 수신됨");
+          speakEogCue("보정 건너뜀. ADC 수신 속도를 확인하세요");
+          eogResultUntil = performance.now() + 5000;
+        } else {
+          setGazeDisplay(eogReadyMessage);
         }
-        setGazeDisplay(eogReadyMessage);
       }
     } else if (count % 25 === 0) {
       setGazeDisplay("정면 기준 측정 중 · " + count + "/" + EOG_SETUP_SAMPLES);
@@ -507,7 +520,12 @@ function processEogSample(value) {
     return;
   }
   if (eogCalibration && frame) calibrateEogFrame(frame);
-  if (count === eogResumeAfter) setGazeDisplay(eogReadyMessage);
+  if (eogResultUntil && performance.now() >= eogResultUntil && count >= eogResumeAfter) {
+    eogResultUntil = 0;
+    setGazeDisplay(eogReadyMessage);
+  } else if (!eogResultUntil && count === eogResumeAfter) {
+    setGazeDisplay(eogReadyMessage);
+  }
   if (!frame?.kind) return;
   const direction = frame.kind === 1 ? "왼쪽" : "오른쪽";
   setGazeDisplay(direction + " 움직임 감지", "safe");
