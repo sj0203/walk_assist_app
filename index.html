@@ -212,6 +212,7 @@ class Engine {
 // populate the past-only feature window before decisions are displayed.
 const EOG_SETUP_SAMPLES = 2 * EOG_MODEL.sampleRate;
 const EOG_IDLE_MS = 2500;
+const EOG_CALIBRATION_SHORT_GAP = 10;
 const eogCalibrate = new URLSearchParams(location.search).get("calibrate") === "eog";
 const eogSensitive = eogCalibrate && new URLSearchParams(location.search).get("sensitivity") === "high";
 const eogClassifier = new Engine(EOG_MODEL);
@@ -295,13 +296,20 @@ function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
   setGazeDisplay(message);
 }
 
-function recoverEogStream(message) {
+function recoverEogStream(message, retryCalibration = false) {
   if (!eogSetupComplete) {
     resetEogDetector(message);
     return;
   }
   eogClassifier.reset();
   expectedEogSequence = null;
+  if (eogCalibration && retryCalibration) {
+    const wasCued = eogCalibration.cued;
+    Object.assign(eogCalibration, {start: 0, peak: 0, cued: false});
+    setGazeDisplay("보정 계속 · 정면을 보고 다음 안내를 기다리세요");
+    if (wasCued) speakEogCue("정면");
+    return;
+  }
   if (eogCalibration) {
     reportEogCalibration("보정 중단 · ADC 수신 끊김", "보정 중단 · 재연결 후 다시 보정");
     speakEogCue("보정 중단");
@@ -627,6 +635,7 @@ function trackEogPacket(stream) {
       : "ADC 수신 일시 중단";
     el("eogStatus").textContent = message;
     addLog("eogLog", message);
+    if (eogCalibration) recoverEogStream("보정 중단 · ADC 수신 없음");
   }
   stream.idleTimer = setTimeout(checkIdle, EOG_IDLE_MS);
 }
@@ -641,17 +650,26 @@ function receivedEog(event) {
     return;
   }
   if (packet.timingError) {
-    addLog("eogLog", "샘플링 타이밍 오류 · 기준 측정을 다시 시작합니다");
+    addLog("eogLog", eogCalibration
+      ? "샘플링 타이밍 오류 · 수신이 재개되면 현재 보정 동작을 다시 안내합니다"
+      : "샘플링 타이밍 오류 · 기준 측정을 다시 시작합니다");
     el("eogStatus").innerHTML = '<span class="status-dot"></span> 샘플링 오류';
-    recoverEogStream("샘플링 오류 · XIAO와 BLE 확인");
+    recoverEogStream("샘플링 오류 · XIAO와 BLE 확인", true);
     return;
+  }
+  if (eogCalibration && performance.now() - eogStream.lastPacketAt >= EOG_IDLE_MS) {
+    recoverEogStream("보정 중단 · ADC 수신 없음");
   }
   if (expectedEogSequence !== null && packet.index !== expectedEogSequence) {
     const nextRecording = profile.magic === null && expectedEogSequence === 5000 && packet.index === 0;
     const gap = (packet.index - expectedEogSequence + profile.sequenceRange) % profile.sequenceRange;
     if (!nextRecording && gap >= profile.sequenceRange / 2) return;
-    addLog("eogLog", nextRecording ? "새 기록 수신" : "샘플 누락 · 연속 신호 구간을 다시 확보합니다");
-    recoverEogStream("신호 수신 재개 · 좌우 판정 준비 중");
+    if (eogCalibration && !nextRecording && gap <= EOG_CALIBRATION_SHORT_GAP) {
+      addLog("eogLog", "샘플 " + gap + "개 누락 · 보정 계속");
+    } else {
+      addLog("eogLog", nextRecording ? "새 기록 수신" : "샘플 " + gap + "개 누락 · 연속 구간 다시 확보");
+      recoverEogStream("신호 수신 재개 · 좌우 판정 준비 중", true);
+    }
   }
   expectedEogSequence = (packet.index + packet.samples.length) % profile.sequenceRange;
   trackEogPacket(eogStream);
