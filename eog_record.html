@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EOG 녹화 판정</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1d1d1f; --bg:#f5f5f7; --card:#fff; --muted:#6e6e73; --left:#2563eb; --right:#dc2626; --ok:#16a34a; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#f5f5f7; --bg:#111; --card:#1c1c1e; --muted:#a1a1a6; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  .sub { color:var(--muted); font-size:14px; margin-bottom:12px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; font-size:17px; padding:12px 16px; border-radius:12px; border:0; background:#0a84ff; color:#fff; flex:1; min-width:120px; }
+  button.secondary { background:#8e8e93; }
+  button:disabled { opacity:.4; }
+  select, input[type=number] { font:inherit; font-size:16px; padding:8px; border-radius:10px; }
+  #status { font-size:20px; font-weight:600; margin:4px 0; }
+  #detail { color:var(--muted); font-size:14px; min-height:1.2em; }
+  progress { width:100%; height:14px; }
+  canvas { width:100%; height:260px; display:block; }
+  #events { list-style:none; padding:0; margin:0; font-size:18px; }
+  #events li { padding:6px 0; border-bottom:1px solid rgba(128,128,128,.2); }
+  .L { color:var(--left); font-weight:700; } .R { color:var(--right); font-weight:700; }
+  label { font-size:14px; color:var(--muted); }
+  .legend { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>EOG 녹화 판정</h1>
+  <div class="sub">EOG_Buffered_5000 보드(XIAO_EOG) · 측정.py와 같은 방식 · 20초 기록 후 판정</div>
+
+  <div class="card">
+    <div class="row">
+      <label>기록 이름 <select id="label"><option>left</option><option>right</option><option>center</option></select></label>
+      <label>증폭 <input id="gain" type="number" step="0.1" min="0.2" max="5" value="1" style="width:80px"></label>
+      <label>기준 <input id="thr" type="number" step="0.05" min="0.3" max="0.95" value="0.7" style="width:80px"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button id="connect">보드 연결</button>
+      <button id="start" disabled>측정 시작</button>
+    </div>
+    <div id="status">연결 전</div>
+    <div id="detail"></div>
+    <progress id="progress" max="5000" value="0"></progress>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>판정 결과</strong>
+      <span id="summary" class="legend"></span>
+    </div>
+    <ul id="events"><li class="legend">아직 결과 없음</li></ul>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>파형</strong>
+      <label><input id="notch" type="checkbox"> 60 Hz notch</label>
+    </div>
+    <canvas id="plot" width="1400" height="520"></canvas>
+    <div class="legend">회색: ADC · 파란 선: 왼쪽 판정 · 빨간 선: 오른쪽 판정 · 음영: 처음 2초(정면 기준, 판정 안 함)</div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button id="save" class="secondary" disabled>CSV 저장</button>
+      <button id="openCsv" class="secondary">CSV 열어서 판정</button>
+      <input id="file" type="file" accept=".csv,text/csv" hidden>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+// ---- Judging code copied unchanged from index.html (same results as the web app and board) ----
+const EOG_MODEL = {"name":"logistic","threshold":0.7,"cooldown":1.4,"votes":4,"sampleRate":250,"hop":5,"edges":[0,10,25,50,80,125,195,270,350],"warmup":100,"haarWidths":[10,20,40,80],"referenceAmplitude":119.4708333333333,"models":{"logistic":{"mean":[-0.23772178345105255,-0.18141892150435018,-0.08832940799873723,-0.06307980092245594,-0.14461082006707987,-0.021419920674988567,0.021369802295660528,-0.14939237545231784,59.491137940965174],"scale":[68.44891173262043,68.790758419207,69.00579938334144,69.96219741442907,70.71902030712694,62.51069637640161,42.982060319127534,30.867500054040352,66.7526718756262],"weights":[[0.3028917475116495,-0.20938215531094734,0.259879729712635,2.438021836051048,1.5960183619749306,-4.258825321560185,1.470371352812325,0.09069092063550908,6.8391748506853],[-4.429000381410403,2.640704129718053,-3.8045293800442366,-10.010530579511599,6.1696659517389625,4.754311466060212,-4.226274709474312,-1.3161307184715432,-6.845249286204599],[4.126108633898768,-2.4313219744071133,3.5446496503316283,7.572508743460481,-7.765684313713915,-0.49548614450003825,2.755903356662016,1.225439797836029,0.00607443551937035]],"intercept":[8.309961350233378,-7.496984966783391,-0.8129763834499082]}}};
+
+function softmax(logits) {
+  const max = Math.max(...logits);
+  const values = logits.map(value => Math.exp(value - max));
+  const sum = values.reduce((a, b) => a + b);
+  return values.map(value => value / sum);
+}
+
+function classify(model, values) {
+  const probabilities = [];
+  for (const [name, parameters] of Object.entries(model.models)) {
+    if (name === "boosting") {
+      const score = parameters.base.slice();
+      for (const trees of parameters.trees) {
+        for (let cls = 0; cls < trees.length; cls++) {
+          const tree = trees[cls];
+          let index = 0;
+          while (!tree[index][5]) {
+            const [feature, threshold, low, high] = tree[index];
+            index = values[feature] <= threshold ? low : high;
+          }
+          score[cls] += tree[index][4];
+        }
+      }
+      probabilities.push(softmax(score));
+    } else {
+      const linear = parameters.mean.map((mean, i) => (values[i] - mean) / parameters.scale[i]);
+      const features = linear.slice();
+      if (name === "quadratic" || name === "wavelet") {
+        for (let i = 0; i < linear.length; i++) {
+          for (let j = i; j < linear.length; j++) features.push(linear[i] * linear[j]);
+        }
+      }
+      const score = parameters.weights.map((weights, cls) =>
+        weights.reduce((sum, weight, i) => sum + weight * features[i], parameters.intercept[cls]));
+      probabilities.push(softmax(score));
+    }
+  }
+  return [0, 1, 2].map(cls =>
+    probabilities.reduce((sum, prob) => sum + prob[cls], 0) / probabilities.length);
+}
+
+class Engine {
+  constructor(model) {
+    this.model = model;
+    this.history = new Float64Array(model.edges[model.edges.length - 1] + 1);
+    this.gain = 1;
+    this.polarity = 1;
+    this.reset();
+  }
+
+  reset() {
+    this.history.fill(0);
+    this.count = 0;
+    this.initial = 0;
+    this.sum = 0;
+    this.resetDecision();
+  }
+
+  resetDecision() {
+    this.streak = 0;
+    this.lastKind = 0;
+    this.lockedUntil = -1;
+    this.motionEvent = null;
+    this.personalVotes = 0;
+    this.personalKind = 0;
+  }
+
+  push(adc, muted = false) {
+    this.count++;
+    this.sum += adc;
+    if (this.count === 32) this.initial = this.sum / 32;
+    this.history[this.count % this.history.length] = this.sum;
+    const model = this.model;
+    if (this.count < model.warmup || (this.count - model.warmup) % model.hop) return null;
+    const prefix = lag => {
+      const index = this.count - lag;
+      return index < 0 ? index * this.initial : this.history[index % this.history.length];
+    };
+    const means = model.edges.slice(1).map((end, index) => {
+      const start = model.edges[index];
+      return (prefix(start) - prefix(end)) / (end - start);
+    });
+    const scale = this.gain * this.polarity;
+    const base = means[means.length - 1];
+    const differences = means.slice(0, -1).map(mean => (mean - base) * scale);
+    const previous = Math.max(...differences.slice(3).map(Math.abs));
+    const haar = model.haarWidths.map(width =>
+      ((prefix(0) - 2 * prefix(width) + prefix(2 * width)) / width) * scale);
+    const values = [...differences, (means[0] - means[2]) * scale, previous, ...haar];
+    const t = (this.count - 1) / model.sampleRate;
+    const rawMotion = ((means[0] + means[1]) / 2) - base;
+    const motion = Math.abs(haar[0] / scale);
+    if (muted) return {t, rawMotion, motion};
+    const score = classify(model, values);
+    const kind = score[1] >= score[2] ? 1 : 2;
+    if (t < this.lockedUntil) return {t, rawMotion, score};
+    if (this.personalThreshold) {
+      // Calibrated polarity lets weak but repeatable movements pass even when
+      // their amplitude differs from the training recordings.
+      const signed = rawMotion * this.polarity;
+      const direction = signed < 0 ? 1 : 2;
+      const aboveThreshold = Math.abs(signed) >= this.personalThreshold;
+      const modelDisagrees = score[kind] >= model.threshold && kind !== direction;
+      if (!aboveThreshold || modelDisagrees) {
+        this.personalVotes = 0;
+        return {t, rawMotion, score};
+      }
+      this.personalVotes = direction === this.personalKind ? this.personalVotes + 1 : 1;
+      this.personalKind = direction;
+      if (this.personalVotes < 3) return {t, rawMotion, score};
+      this.resetDecision();
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: direction};
+    }
+    if (this.motionThreshold) {
+      // Use a short window after the measured movement begins.
+      if (!this.motionEvent && motion >= this.motionThreshold) {
+        this.motionEvent = {end: t + 0.12, kind, confidence: 0};
+      }
+      const event = this.motionEvent;
+      if (!event) return {t, rawMotion, score};
+      if (score[kind] > event.confidence) {
+        event.kind = kind;
+        event.confidence = score[kind];
+      }
+      if (t < event.end) return {t, rawMotion, score};
+      this.motionEvent = null;
+      if (event.confidence < model.threshold) return {t, rawMotion, score};
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: event.kind};
+    }
+    if (score[kind] < model.threshold) {
+      this.streak = 0;
+      this.lastKind = 0;
+      return {t, rawMotion, score};
+    }
+    this.streak = kind === this.lastKind ? this.streak + 1 : 1;
+    this.lastKind = kind;
+    if (this.streak < model.votes) return {t, rawMotion, score};
+    this.resetDecision();
+    this.lockedUntil = t + model.cooldown;
+    return {t, rawMotion, score, kind};
+  }
+}
+
+// ---- Recording (same protocol as 측정.py) ----
+const SERVICE_UUID = "19b10000-e8f2-537e-4f6c-d104768a1214";
+const DATA_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
+const SAMPLE_COUNT = 5000;
+const SAMPLE_INTERVAL_S = 0.004;
+const SAMPLES_PER_PACKET = 5;
+const TIMING_ERROR = 0xFFFFFFFF;
+const MUTE_SAMPLES = 500;          // first 2 s: centre baseline, no decisions
+const PREPARE_S = 3, RECORD_S = 20;
+
+const el = id => document.getElementById(id);
+let device = null, characteristic = null;
+let samples = null, received = 0, packets = 0, invalidStreak = 0, recording = false;
+let startedAt = 0, timer = null;
+let lastSamples = null, lastEvents = [];
+
+function setStatus(text, detail = "") {
+  el("status").textContent = text;
+  el("detail").textContent = detail;
+}
+
+function speak(text) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "ko-KR";
+    speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
+// Returns null while collecting, "done" when all samples are in, or an error string.
+function handlePacket(view) {
+  packets++;
+  if (view.byteLength !== 14) { invalidStreak++; }
+  else {
+    const first = view.getUint32(0, true);
+    if (first === TIMING_ERROR) return "보드에서 4 ms 측정 일정이 밀려 기록이 중단됐어요. 다시 측정하세요.";
+    const values = [0, 1, 2, 3, 4].map(i => view.getUint16(4 + 2 * i, true));
+    const valid = first % SAMPLES_PER_PACKET === 0 && first + SAMPLES_PER_PACKET <= SAMPLE_COUNT &&
+      values.every(v => v <= 4095);
+    if (!valid) invalidStreak++;
+    else {
+      invalidStreak = 0;
+      values.forEach((v, i) => {
+        if (samples[first + i] === null) { samples[first + i] = v; received++; }
+      });
+      return received === SAMPLE_COUNT ? "done" : null;
+    }
+  }
+  if (invalidStreak >= 3) return "패킷 형식이 달라요. 보드에 EOG_Buffered_5000이 올라가 있는지 확인하세요.";
+  return null;
+}
+
+function judge(data) {
+  const model = Object.assign({}, EOG_MODEL, {threshold: Number(el("thr").value) || EOG_MODEL.threshold});
+  const engine = new Engine(model);
+  engine.gain = Number(el("gain").value) || 1;
+  const events = [];
+  data.forEach((v, i) => {
+    const r = engine.push(v, i < MUTE_SAMPLES);
+    if (r && r.kind) events.push({t: r.t, kind: r.kind === 1 ? "LEFT" : "RIGHT",
+                                  p: r.score ? r.score[r.kind] : null});
+  });
+  return events;
+}
+
+function notch(data) {
+  // 60 Hz notch, Q = 30, fs = 250 (same as notch.py), applied forward and backward.
+  const fs = 250, w0 = 2 * Math.PI * 60 / fs, bw = w0 / 30, beta = Math.tan(bw / 2), g = 1 / (1 + beta);
+  const b = [g, -2 * g * Math.cos(w0), g], a = [1, -2 * g * Math.cos(w0), 2 * g - 1];
+  const run = x => {
+    const y = new Float64Array(x.length);
+    let x1 = x[0], x2 = x[0], y1 = x[0], y2 = x[0];
+    for (let i = 0; i < x.length; i++) {
+      const v = b[0] * x[i] + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+    }
+    return y;
+  };
+  return Array.from(run(run(Float64Array.from(data)).reverse()).reverse());
+}
+
+function draw() {
+  const c = el("plot"), ctx = c.getContext("2d");
+  const W = c.width, H = c.height, pad = 50;
+  ctx.clearRect(0, 0, W, H);
+  if (!lastSamples) return;
+  const data = el("notch").checked ? notch(lastSamples) : lastSamples;
+  const sorted = Array.from(data).sort((p, q) => p - q);
+  let lo = sorted[Math.floor(sorted.length * 0.002)], hi = sorted[Math.floor(sorted.length * 0.998)];
+  const m = Math.max(40, (hi - lo) * 0.15); lo -= m; hi += m;
+  const X = i => pad + (W - pad - 10) * i / (data.length - 1);
+  const Y = v => 10 + (H - 40) * (1 - (v - lo) / (hi - lo));
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  ctx.fillStyle = dark ? "rgba(255,255,255,.07)" : "rgba(0,0,0,.06)";
+  ctx.fillRect(X(0), 10, X(MUTE_SAMPLES) - X(0), H - 40);
+  ctx.strokeStyle = dark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.1)";
+  ctx.fillStyle = dark ? "#aaa" : "#666"; ctx.font = "22px -apple-system, sans-serif"; ctx.lineWidth = 1;
+  for (let s = 0; s <= 20; s += 2) {
+    const x = X(s * 250); ctx.beginPath(); ctx.moveTo(x, 10); ctx.lineTo(x, H - 30); ctx.stroke();
+    ctx.fillText(s + "s", x - 10, H - 6);
+  }
+  ctx.fillText(Math.round(hi), 2, 30); ctx.fillText(Math.round(lo), 2, H - 34);
+  ctx.strokeStyle = dark ? "#cfcfcf" : "#555"; ctx.lineWidth = 1.2; ctx.beginPath();
+  data.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)));
+  ctx.stroke();
+  ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+  for (const e of lastEvents) {
+    const x = X(e.t * 250);
+    ctx.strokeStyle = e.kind === "LEFT" ? "#2563eb" : "#dc2626";
+    ctx.beginPath(); ctx.moveTo(x, 10); ctx.lineTo(x, H - 30); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function showResult(data, source) {
+  lastSamples = data;
+  lastEvents = judge(data);
+  const list = el("events");
+  list.replaceChildren();
+  if (!lastEvents.length) {
+    const li = document.createElement("li"); li.className = "legend"; li.textContent = "판정된 움직임 없음"; list.append(li);
+  }
+  for (const e of lastEvents) {
+    const li = document.createElement("li");
+    li.innerHTML = e.t.toFixed(2) + "초 · <span class='" + (e.kind === "LEFT" ? "L'>왼쪽" : "R'>오른쪽") +
+      "</span>" + (e.p ? " <span class='legend'>(" + e.p.toFixed(2) + ")</span>" : "");
+    list.append(li);
+  }
+  const words = lastEvents.map(e => e.kind === "LEFT" ? "왼쪽" : "오른쪽");
+  el("summary").textContent = source + " · " + lastEvents.length + "회";
+  el("save").disabled = false;
+  draw();
+  speak(words.length ? "판정 결과. " + words.join(", ") : "판정된 움직임이 없습니다");
+}
+
+function csvText(data) {
+  return "time_s,adc\n" + data.map((v, i) => (i * SAMPLE_INTERVAL_S).toFixed(3) + "," + v).join("\n") + "\n";
+}
+
+async function saveCsv() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  const name = "eog_" + el("label").value + "_" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" +
+    p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + ".csv";
+  const blob = new Blob([csvText(lastSamples)], {type: "text/csv"});
+  const file = new File([blob], name, {type: "text/csv"});
+  try {
+    if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file]}); return; }
+  } catch (_) {}
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
+function onNotify(event) {
+  if (!recording) return;
+  const result = handlePacket(event.target.value);
+  if (result === null) {
+    el("progress").value = received;
+    if (received) setStatus("데이터 받는 중", received + " / " + SAMPLE_COUNT + " · 패킷 " + packets);
+    return;
+  }
+  finish(result === "done" ? null : result);
+}
+
+async function finish(error) {
+  recording = false;
+  clearInterval(timer);
+  try { await characteristic.stopNotifications(); } catch (_) {}
+  el("start").disabled = false;
+  el("start").textContent = "다시 측정";
+  if (error) { setStatus("기록 실패", error); speak("기록 실패"); return; }
+  setStatus("완료", SAMPLE_COUNT + "개 수신 · 패킷 " + packets + "개 · " +
+    ((performance.now() - startedAt) / 1000).toFixed(0) + "초 걸림");
+  showResult(samples.slice(), "보드 기록");
+}
+
+async function connect() {
+  try {
+    setStatus("보드 찾는 중", "목록에서 XIAO_EOG를 선택하세요");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{name: "XIAO_EOG"}, {services: [SERVICE_UUID]}],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", () => {
+      if (recording) finish("BLE 연결이 끊겼어요. " + received + "/" + SAMPLE_COUNT + "개 받음.");
+      else setStatus("연결 끊김", "다시 연결하세요");
+      el("start").disabled = true;
+    });
+    setStatus("연결 중", device.name || "");
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    characteristic = await service.getCharacteristic(DATA_UUID);
+    characteristic.addEventListener("characteristicvaluechanged", onNotify);
+    el("start").disabled = false;
+    setStatus("연결됨", "준비되면 '측정 시작'을 누르세요");
+  } catch (error) {
+    setStatus("연결 실패", String(error && error.message || error));
+  }
+}
+
+async function start() {
+  if (!characteristic) return;
+  samples = new Array(SAMPLE_COUNT).fill(null);
+  received = 0; packets = 0; invalidStreak = 0; recording = true;
+  el("progress").value = 0;
+  el("start").disabled = true;
+  try { await characteristic.stopNotifications(); } catch (_) {}   // board starts a new session on subscribe
+  try {
+    await characteristic.startNotifications();
+  } catch (error) {
+    recording = false; el("start").disabled = false;
+    setStatus("알림 시작 실패", String(error && error.message || error));
+    return;
+  }
+  startedAt = performance.now();
+  speak("정면을 보세요. 3초 뒤 측정 시작");
+  let spokeStart = false, spokeEnd = false;
+  timer = setInterval(() => {
+    if (!recording) return;
+    const s = (performance.now() - startedAt) / 1000;
+    if (s < PREPARE_S) setStatus("준비 · 정면을 보세요", Math.ceil(PREPARE_S - s) + "초 뒤 측정 시작");
+    else if (s < PREPARE_S + RECORD_S) {
+      if (!spokeStart) { spokeStart = true; speak("시작"); }
+      if (!received) setStatus("측정 중", "남은 시간 " + Math.ceil(PREPARE_S + RECORD_S - s) + "초 · 처음 2초는 정면");
+    } else {
+      if (!spokeEnd) { spokeEnd = true; speak("측정 끝. 데이터 받는 중"); }
+      if (!received) setStatus("데이터 받는 중", "보드가 보내기 시작하길 기다리는 중");
+    }
+    if (s > 180) finish("시간 초과 · " + received + "/" + SAMPLE_COUNT + "개 받음. 다시 측정하세요.");
+  }, 250);
+}
+
+function openCsv(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = String(reader.result).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    let col = 0, rows = lines;
+    if (/[a-z]/i.test(lines[0])) {
+      col = Math.max(0, lines[0].split(",").map(s => s.trim().toLowerCase()).indexOf("adc"));
+      rows = lines.slice(1);
+    }
+    const data = rows.map(l => Number(l.split(",")[col])).filter(Number.isFinite);
+    if (data.length < 600) { setStatus("CSV 읽기 실패", "샘플이 너무 적어요"); return; }
+    setStatus("CSV 판정", file.name + " · " + data.length + "개");
+    showResult(data, file.name);
+  };
+  reader.readAsText(file);
+}
+
+el("connect").onclick = connect;
+el("start").onclick = start;
+el("save").onclick = saveCsv;
+el("notch").onchange = draw;
+el("gain").onchange = el("thr").onchange = () => { if (lastSamples) showResult(lastSamples, el("summary").textContent.split(" · ")[0]); };
+el("openCsv").onclick = () => el("file").click();
+el("file").onchange = () => { if (el("file").files[0]) openCsv(el("file").files[0]); el("file").value = ""; };
+if (!navigator.bluetooth) setStatus("이 브라우저는 블루투스를 지원하지 않아요", "아이폰은 Bluefy 앱에서 여세요. CSV 열어서 판정은 가능합니다.");
+</script>
+</body>
+</html>
