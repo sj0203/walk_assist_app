@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EOG 눈동작 설문</title>
+<style>
+  :root { --fg:#1d1d1f; --bg:#f3f4f6; --card:#fff; --muted:#6b7280; --line:#e5e7eb; --red:#dc2626; --redbg:#fee2e2;
+          --green:#16a34a; --greenbg:#dcfce7; --blue:#2563eb; --amber:#b45309; --amberbg:#fef3c7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, "Apple SD Gothic Neo", sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:860px; margin:0 auto; padding:14px; }
+  header { display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin:4px 0 12px; }
+  h1 { font-size:22px; margin:0; } h2 { font-size:17px; margin:0 0 10px; }
+  .sub { color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; font-size:16px; padding:11px 14px; border-radius:11px; border:0; background:var(--blue); color:#fff; cursor:pointer; }
+  button.ghost { background:#e5e7eb; color:var(--fg); } button.small { font-size:13px; padding:6px 9px; border-radius:8px; }
+  button.danger { background:var(--red); } button:disabled { opacity:.4; cursor:default; }
+  input[type=text], select { font:inherit; font-size:15px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:#fff; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .tab { padding:7px 12px; border-radius:999px; background:#e5e7eb; font-size:14px; cursor:pointer; border:0; color:var(--fg); }
+  .tab.on { background:var(--fg); color:#fff; }
+  .bank label { display:flex; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid var(--line); font-size:15px; }
+  .bank input[type=checkbox] { width:20px; height:20px; }
+  .pill { font-size:11px; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#3730a3; white-space:nowrap; }
+  #selected { list-style:none; padding:0; margin:0; counter-reset:q; }
+  #selected li { display:flex; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid var(--line); }
+  #selected li .num { width:26px; font-weight:700; color:var(--muted); }
+  #selected li .txt { flex:1; }
+  .roundsep { font-size:12px; color:var(--amber); padding:6px 4px 2px; font-weight:600; }
+  .map { display:flex; gap:8px; flex-wrap:wrap; font-size:14px; }
+  .map span { padding:6px 10px; border-radius:9px; background:#f3f4f6; }
+  /* run screen */
+  #run .qlist { list-style:none; padding:0; margin:0; }
+  #run .qlist li { font-size:22px; line-height:1.35; padding:16px 14px; border-radius:12px; margin-bottom:8px; background:#f9fafb; border:2px solid transparent; }
+  #run .qlist li.now { background:var(--redbg); border-color:var(--red); color:#7f1d1d; font-weight:700; font-size:27px; }
+  #run .qlist li.done { color:#9ca3af; }
+  #run .qlist li .tm { float:right; font-size:14px; color:var(--muted); font-weight:400; }
+  #run .qlist li .ans { float:right; margin-right:12px; font-size:18px; font-weight:700; padding:2px 12px; border-radius:8px; background:var(--greenbg); color:#14532d; }
+  #run .qlist li .ans.none { background:#f3f4f6; color:#374151; }
+  .bar { height:10px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin:8px 0 12px; }
+  .bar > div { height:100%; width:0; background:var(--red); transition:width .2s linear; }
+  #big { position:fixed; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column;
+         background:rgba(17,24,39,.94); color:#fff; z-index:10; text-align:center; }
+  #bigNum { font-size:150px; font-weight:800; line-height:1; } #bigText { font-size:22px; margin-top:12px; }
+  progress { width:100%; height:14px; }
+  /* result table */
+  table.res { width:100%; border-collapse:separate; border-spacing:0; font-size:16px; }
+  table.res th { text-align:left; font-size:13px; color:var(--muted); font-weight:600; padding:6px; border-bottom:2px solid var(--line); }
+  table.res td { padding:10px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.res td.opt { text-align:center; width:86px; white-space:nowrap; font-weight:600; color:#9ca3af; border-radius:8px; }
+  table.res td.opt.on { background:var(--greenbg); color:#14532d; box-shadow:inset 0 0 0 2px var(--green); }
+  table.res td.opt.on.none { background:#f3f4f6; color:#374151; box-shadow:inset 0 0 0 2px #9ca3af; }
+  .flag { display:inline-block; margin-top:4px; font-size:12px; color:var(--amber); background:var(--amberbg); padding:2px 7px; border-radius:6px; }
+  .conf { font-size:12px; color:var(--muted); }
+  .alertbox { border-left:4px solid var(--red); background:#fff7f7; padding:10px 12px; border-radius:8px; }
+  .alertbox li { margin:3px 0; }
+  canvas { width:100%; height:200px; display:block; }
+  .hidden { display:none !important; }
+  @media print {
+    body { background:#fff; } main { max-width:none; padding:0; } .noprint { display:none !important; }
+    .card { box-shadow:none; border:1px solid #ddd; break-inside:avoid; }
+    table.res td.opt.on { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<div id="big"><div id="bigNum"></div><div id="bigText"></div></div>
+<main>
+  <header>
+    <div>
+      <h1>EOG 눈동작 설문</h1>
+      <div class="sub">말하거나 손을 움직이기 어려운 환자용 · 질문당 5초 · 눈동작으로 예 / 아니오 응답</div>
+    </div>
+    <div class="row noprint">
+      <span id="bleState" class="sub">보드 연결 전</span>
+      <button id="connect" class="small">보드 연결</button>
+    </div>
+  </header>
+
+  <!-- ===== 1. 설문 구성 ===== -->
+  <section id="setup">
+    <div class="card">
+      <h2>환자 정보 <span class="sub">(선택 · 이 기기에만 표시)</span></h2>
+      <div class="row">
+        <input id="patient" type="text" placeholder="환자 / 병상 (예: 503호 2번)" style="flex:1;min-width:180px">
+        <input id="staff" type="text" placeholder="확인자 (예: 간호사 김OO)" style="flex:1;min-width:160px">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>응답 방법</h2>
+      <div class="map">
+        <span>👉 <b id="mapYes">오른쪽 = 예 (O)</b></span>
+        <span>👈 <b id="mapNo">왼쪽 = 아니오 (X)</b></span>
+        <span>● 정면 유지 = 응답 없음</span>
+        <button id="swapMap" class="ghost small noprint">좌우 바꾸기</button>
+      </div>
+      <div class="sub" style="margin-top:8px">질문을 들은 뒤 한쪽을 잠깐 보고 바로 정면으로 돌아오기 · 답하지 않을 때는 정면 유지</div>
+    </div>
+
+    <div class="card">
+      <h2>질문 고르기</h2>
+      <div class="tabs" id="tabs"></div>
+      <div class="bank" id="bank"></div>
+      <div class="row" style="margin-top:10px">
+        <input id="custom" type="text" placeholder="직접 입력 (예: 오늘 가족이 오길 원하나요?)" style="flex:1;min-width:200px">
+        <button id="addCustom" class="ghost">추가</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">설문지 <span id="countInfo" class="sub"></span></h2>
+        <button id="clearSel" class="ghost small">모두 지우기</button>
+      </div>
+      <ol id="selected"></ol>
+      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:10px">
+        <input id="check" type="checkbox"> 첫 문항에 확인 질문 넣기 ("제 말이 들리면 '예'로 답해 주세요") · 결과 신뢰도 확인용
+      </label>
+      <div class="row sub" style="margin-top:8px">
+        학습 데이터용 <input id="subject" type="text" placeholder="피험자 코드 (예: P03)" style="width:150px;font-size:14px">
+        <select id="cond" style="font-size:14px"><option value="std">기본</option><option value="long">길게 보기(2초+)</option><option value="late">늦게 답하기</option><option value="blink">깜빡임 섞기</option><option value="fast">아주 짧게 보기</option></select>
+        정답 <input id="truth" type="text" placeholder="예=O 아니오=X 응답없음=-  예: OX-O" style="flex:1;min-width:180px;font-size:14px">
+      </div>
+      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:6px">
+        <input id="autoReask" type="checkbox" checked> 응답이 없으면 그 질문을 바로 한 번 더 묻기 (질문 단위 보드에서만)
+      </label>
+      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:6px">
+        <input id="tts" type="checkbox"> 질문을 기기가 소리로 읽기 (의료진이 직접 읽으면 끄기)
+      </label>
+      <div class="row" style="margin-top:12px">
+        <button id="startBtn" style="flex:1" disabled>질문 시작</button>
+        <button id="testCsv" class="ghost">저장된 CSV로 시험</button>
+        <input id="file" type="file" accept=".csv,text/csv" hidden>
+      </div>
+      <div id="setupMsg" class="sub" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- ===== 2. 측정 ===== -->
+  <section id="run" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 id="runTitle" style="margin:0">질문</h2>
+        <span id="runTime" class="sub"></span>
+      </div>
+      <div class="bar"><div id="qbar"></div></div>
+      <ol class="qlist" id="qlist"></ol>
+      <div id="runMsg" class="sub"></div>
+      <progress id="progress" max="5000" value="0" class="hidden"></progress>
+      <canvas id="livePlot" width="1600" height="300" class="hidden" style="margin-top:10px"></canvas>
+      <div id="liveNote" class="sub"></div>
+      <div class="row noprint" style="margin-top:10px"><button id="abort" class="ghost small">중단</button></div>
+    </div>
+  </section>
+
+  <!-- ===== 3. 결과 ===== -->
+  <section id="result" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div>
+          <h2 style="margin:0 0 4px">설문 결과</h2>
+          <div id="resMeta" class="sub"></div>
+        </div>
+        <div id="trust" class="sub"></div>
+      </div>
+      <div id="alerts" style="margin:12px 0"></div>
+      <table class="res">
+        <thead><tr><th>#</th><th>질문</th><th style="text-align:center">예</th><th style="text-align:center">아니오</th><th style="text-align:center">응답 없음</th></tr></thead>
+        <tbody id="resBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>눈동작 신호 <span class="sub">빨간 칸: 질문 구간 · 선: 판정 시점</span></h2>
+      <canvas id="plot" width="1600" height="400"></canvas>
+      <div id="plotNote" class="sub"></div>
+    </div>
+    <div class="card noprint">
+      <div class="row">
+        <button id="nextRound" class="hidden" style="flex:1">다음 묶음 질문 시작</button>
+        <button id="reask" class="ghost">응답 없음 문항 다시 묻기</button>
+        <button id="saveRes" class="ghost">결과 CSV</button>
+        <button id="saveRaw" class="ghost">원신호 CSV</button>
+        <button id="print" class="ghost">인쇄 / PDF</button>
+        <button id="newSurvey">새 설문</button>
+      </div>
+      <div class="row sub" style="margin-top:8px">
+        판정 모델 <select id="modelSel"><option value="v2">ML v2 (SVM)</option><option value="old">기존 (로지스틱)</option></select>
+        <span id="modelInfo"></span>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+// ---- Judging code copied unchanged from index.html (same results as the web app and board) ----
+const EOG_MODEL = {"name":"logistic","threshold":0.7,"cooldown":1.4,"votes":4,"sampleRate":250,"hop":5,"edges":[0,10,25,50,80,125,195,270,350],"warmup":100,"haarWidths":[10,20,40,80],"referenceAmplitude":119.4708333333333,"models":{"logistic":{"mean":[-0.23772178345105255,-0.18141892150435018,-0.08832940799873723,-0.06307980092245594,-0.14461082006707987,-0.021419920674988567,0.021369802295660528,-0.14939237545231784,59.491137940965174],"scale":[68.44891173262043,68.790758419207,69.00579938334144,69.96219741442907,70.71902030712694,62.51069637640161,42.982060319127534,30.867500054040352,66.7526718756262],"weights":[[0.3028917475116495,-0.20938215531094734,0.259879729712635,2.438021836051048,1.5960183619749306,-4.258825321560185,1.470371352812325,0.09069092063550908,6.8391748506853],[-4.429000381410403,2.640704129718053,-3.8045293800442366,-10.010530579511599,6.1696659517389625,4.754311466060212,-4.226274709474312,-1.3161307184715432,-6.845249286204599],[4.126108633898768,-2.4313219744071133,3.5446496503316283,7.572508743460481,-7.765684313713915,-0.49548614450003825,2.755903356662016,1.225439797836029,0.00607443551937035]],"intercept":[8.309961350233378,-7.496984966783391,-0.8129763834499082]}}};
+
+function softmax(logits) {
+  const max = Math.max(...logits);
+  const values = logits.map(value => Math.exp(value - max));
+  const sum = values.reduce((a, b) => a + b);
+  return values.map(value => value / sum);
+}
+
+function classify(model, values) {
+  const probabilities = [];
+  for (const [name, parameters] of Object.entries(model.models)) {
+    if (name === "boosting") {
+      const score = parameters.base.slice();
+      for (const trees of parameters.trees) {
+        for (let cls = 0; cls < trees.length; cls++) {
+          const tree = trees[cls];
+          let index = 0;
+          while (!tree[index][5]) {
+            const [feature, threshold, low, high] = tree[index];
+            index = values[feature] <= threshold ? low : high;
+          }
+          score[cls] += tree[index][4];
+        }
+      }
+      probabilities.push(softmax(score));
+    } else {
+      const linear = parameters.mean.map((mean, i) => (values[i] - mean) / parameters.scale[i]);
+      const features = linear.slice();
+      if (name === "quadratic" || name === "wavelet") {
+        for (let i = 0; i < linear.length; i++) {
+          for (let j = i; j < linear.length; j++) features.push(linear[i] * linear[j]);
+        }
+      }
+      const score = parameters.weights.map((weights, cls) =>
+        weights.reduce((sum, weight, i) => sum + weight * features[i], parameters.intercept[cls]));
+      probabilities.push(softmax(score));
+    }
+  }
+  return [0, 1, 2].map(cls =>
+    probabilities.reduce((sum, prob) => sum + prob[cls], 0) / probabilities.length);
+}
+
+class Engine {
+  constructor(model) {
+    this.model = model;
+    this.history = new Float64Array(model.edges[model.edges.length - 1] + 1);
+    this.gain = 1;
+    this.polarity = 1;
+    this.reset();
+  }
+
+  reset() {
+    this.history.fill(0);
+    this.count = 0;
+    this.initial = 0;
+    this.sum = 0;
+    this.resetDecision();
+  }
+
+  resetDecision() {
+    this.streak = 0;
+    this.lastKind = 0;
+    this.lockedUntil = -1;
+    this.motionEvent = null;
+    this.personalVotes = 0;
+    this.personalKind = 0;
+  }
+
+  push(adc, muted = false) {
+    this.count++;
+    this.sum += adc;
+    if (this.count === 32) this.initial = this.sum / 32;
+    this.history[this.count % this.history.length] = this.sum;
+    const model = this.model;
+    if (this.count < model.warmup || (this.count - model.warmup) % model.hop) return null;
+    const prefix = lag => {
+      const index = this.count - lag;
+      return index < 0 ? index * this.initial : this.history[index % this.history.length];
+    };
+    const means = model.edges.slice(1).map((end, index) => {
+      const start = model.edges[index];
+      return (prefix(start) - prefix(end)) / (end - start);
+    });
+    const scale = this.gain * this.polarity;
+    const base = means[means.length - 1];
+    const differences = means.slice(0, -1).map(mean => (mean - base) * scale);
+    const previous = Math.max(...differences.slice(3).map(Math.abs));
+    const haar = model.haarWidths.map(width =>
+      ((prefix(0) - 2 * prefix(width) + prefix(2 * width)) / width) * scale);
+    const values = [...differences, (means[0] - means[2]) * scale, previous, ...haar];
+    const t = (this.count - 1) / model.sampleRate;
+    const rawMotion = ((means[0] + means[1]) / 2) - base;
+    const motion = Math.abs(haar[0] / scale);
+    if (muted) return {t, rawMotion, motion};
+    const score = classify(model, values);
+    const kind = score[1] >= score[2] ? 1 : 2;
+    if (t < this.lockedUntil) return {t, rawMotion, score};
+    if (this.personalThreshold) {
+      // Calibrated polarity lets weak but repeatable movements pass even when
+      // their amplitude differs from the training recordings.
+      const signed = rawMotion * this.polarity;
+      const direction = signed < 0 ? 1 : 2;
+      const aboveThreshold = Math.abs(signed) >= this.personalThreshold;
+      const modelDisagrees = score[kind] >= model.threshold && kind !== direction;
+      if (!aboveThreshold || modelDisagrees) {
+        this.personalVotes = 0;
+        return {t, rawMotion, score};
+      }
+      this.personalVotes = direction === this.personalKind ? this.personalVotes + 1 : 1;
+      this.personalKind = direction;
+      if (this.personalVotes < 3) return {t, rawMotion, score};
+      this.resetDecision();
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: direction};
+    }
+    if (this.motionThreshold) {
+      // Use a short window after the measured movement begins.
+      if (!this.motionEvent && motion >= this.motionThreshold) {
+        this.motionEvent = {end: t + 0.12, kind, confidence: 0};
+      }
+      const event = this.motionEvent;
+      if (!event) return {t, rawMotion, score};
+      if (score[kind] > event.confidence) {
+        event.kind = kind;
+        event.confidence = score[kind];
+      }
+      if (t < event.end) return {t, rawMotion, score};
+      this.motionEvent = null;
+      if (event.confidence < model.threshold) return {t, rawMotion, score};
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: event.kind};
+    }
+    if (score[kind] < model.threshold) {
+      this.streak = 0;
+      this.lastKind = 0;
+      return {t, rawMotion, score};
+    }
+    this.streak = kind === this.lastKind ? this.streak + 1 : 1;
+    this.lastKind = kind;
+    if (this.streak < model.votes) return {t, rawMotion, score};
+    this.resetDecision();
+    this.lockedUntil = t + model.cooldown;
+    return {t, rawMotion, score, kind};
+  }
+}
+
+// ---- EOG ML v2: features (21) + scaler + classifier (SVM-RBF / logistic / MLP), batch over a recording ----
+const ML_EDGES = [0, 10, 25, 50, 80, 125, 195, 270, 350, 600, 1000];
+const ML_HAAR = [10, 20, 40, 80];
+
+function mlFeatures(adc, gain = 1) {
+  const n = adc.length, rows = [], times = [];
+  const csum = new Float64Array(n + 1), acs = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    csum[i + 1] = csum[i] + adc[i];
+    acs[i + 1] = acs[i] + (i ? Math.abs(adc[i] - adc[i - 1]) : 0);
+  }
+  let init = 0;
+  for (let i = 0; i < 32; i++) init += adc[i];
+  init /= 32;
+  for (let count = 100; count <= n; count += 5) {
+    const prefix = lag => { const idx = count - lag; return idx < 0 ? idx * init : csum[idx]; };
+    const P = ML_EDGES.map(prefix);
+    const means = [];
+    for (let i = 0; i < ML_EDGES.length - 1; i++) means.push((P[i] - P[i + 1]) / (ML_EDGES[i + 1] - ML_EDGES[i]));
+    const base = means[7];
+    const D = means.slice(0, 7).map(v => v - base);
+    const slope = means[0] - means[2];
+    const prev = Math.max(...D.slice(3).map(Math.abs));
+    const haar = ML_HAAR.map(w => (prefix(0) - 2 * prefix(w) + prefix(2 * w)) / w);
+    const B = (250 * means[8] + 400 * means[9]) / 650;
+    const post = means[0] - B, pre = means[6] - B, change = Math.abs(post) - Math.abs(pre);
+    const lo = Math.max(count - 500, 0);
+    const sigma = Math.max((acs[count] - acs[lo]) / Math.max(count - lo, 1), 2);
+    const raw = [...D, slope, prev, ...haar, post, pre, change].map(v => v * gain);
+    const norm = [D[0], haar[1], slope, post, pre].map(v => v / sigma);
+    rows.push(raw.concat(norm));
+    times.push((count - 1) / 250);
+  }
+  return {times, rows};
+}
+
+function mlSoftmax(z) { const m = Math.max(...z); const e = z.map(v => Math.exp(v - m)); const s = e.reduce((a, b) => a + b); return e.map(v => v / s); }
+
+function mlCouple(r, k) {   // libsvm multiclass_probability
+  const Q = [...Array(k)].map(() => new Float64Array(k));
+  for (let t = 0; t < k; t++) {
+    for (let j = 0; j < k; j++) if (j !== t) { Q[t][t] += r[j][t] * r[j][t]; Q[t][j] = -r[j][t] * r[t][j]; }
+  }
+  const p = new Float64Array(k).fill(1 / k), eps = 0.005 / k;
+  for (let it = 0; it < Math.max(100, k); it++) {
+    const Qp = Q.map(row => row.reduce((s, v, j) => s + v * p[j], 0));
+    let pQp = p.reduce((s, v, j) => s + v * Qp[j], 0);
+    if (Math.max(...Qp.map(v => Math.abs(v - pQp))) < eps) break;
+    for (let t = 0; t < k; t++) {
+      const diff = (-Qp[t] + pQp) / Q[t][t];
+      p[t] += diff;
+      pQp = (pQp + diff * (diff * Q[t][t] + 2 * Qp[t])) / (1 + diff) / (1 + diff);
+      for (let j = 0; j < k; j++) { Qp[j] = (Qp[j] + diff * Q[t][j]) / (1 + diff); p[j] /= (1 + diff); }
+    }
+  }
+  return Array.from(p);
+}
+
+function mlPredict(model, x) {
+  const z = x.map((v, i) => (v - model.scaler.mean[i]) / model.scaler.scale[i]);
+  if (model.type === "logistic") {
+    return mlSoftmax(model.coef.map((w, c) => w.reduce((s, wi, i) => s + wi * z[i], model.intercept[c])));
+  }
+  if (model.type === "mlp") {
+    let h = z;
+    model.layers.forEach((L, li) => {
+      const out = L.b.map((b, j) => L.W.reduce((s, row, i) => s + h[i] * row[j], b));
+      h = li < model.layers.length - 1 ? out.map(v => Math.max(0, v)) : mlSoftmax(out);
+    });
+    return h;
+  }
+  // svm (rbf), one-vs-one + Platt + coupling, same as libsvm / sklearn predict_proba
+  const S = model.svm, k = S.n_support.length, K = new Float64Array(S.sv.length);
+  for (let s = 0; s < S.sv.length; s++) {
+    let d = 0; const v = S.sv[s];
+    for (let i = 0; i < z.length; i++) { const q = z[i] - v[i]; d += q * q; }
+    K[s] = Math.exp(-S.gamma * d);
+  }
+  const start = [0]; S.n_support.forEach(c => start.push(start[start.length - 1] + c));
+  const r = [...Array(k)].map(() => new Float64Array(k));
+  let p = 0;
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+    let f = S.intercept[p];
+    for (let s = start[i]; s < start[i + 1]; s++) f += S.dual_coef[j - 1][s] * K[s];
+    for (let s = start[j]; s < start[j + 1]; s++) f += S.dual_coef[i][s] * K[s];
+    const fApB = f * S.probA[p] + S.probB[p];
+    let v = fApB >= 0 ? Math.exp(-fApB) / (1 + Math.exp(-fApB)) : 1 / (1 + Math.exp(fApB));
+    v = Math.min(Math.max(v, 1e-7), 1 - 1e-7);
+    r[i][j] = v; r[j][i] = 1 - v; p++;
+  }
+  return mlCouple(r, k);
+}
+
+// Returns [{t, kind: "LEFT"|"RIGHT", p}] with the same vote / cooldown rule as the app.
+function mlJudge(model, adc, gain = 1, threshold = null) {
+  const {times, rows} = mlFeatures(adc, gain);
+  const thr = threshold ?? model.decision.threshold, votes = model.decision.votes, cooldown = model.decision.cooldown;
+  const iL = model.classes.indexOf(1), iR = model.classes.indexOf(2);
+  const events = []; let streak = 0, last = 0, locked = -1;
+  const probs = [];
+  rows.forEach((x, n) => {
+    const pr = mlPredict(model, x); probs.push(pr);
+    const t = times[n];
+    const kind = pr[iL] >= pr[iR] ? 1 : 2, pk = kind === 1 ? pr[iL] : pr[iR];
+    if (t < locked) return;
+    if (pk < thr) { streak = 0; last = 0; return; }
+    streak = kind === last ? streak + 1 : 1; last = kind;
+    if (streak < votes) return;
+    streak = 0; last = 0; locked = t + cooldown;
+    events.push({t, kind: kind === 1 ? "LEFT" : "RIGHT", p: pk});
+  });
+  return {events, times, probs};
+}
+
+// ======================= survey app =======================
+const Q_SEC = 5;                 // seconds per question
+const RECORD_S = 20;             // EOG_Buffered_5000: 5000 samples x 4 ms
+const PER_ROUND = RECORD_S / Q_SEC;
+const PREPARE_S = 3;
+const FS = 250;
+const SAMPLE_COUNT = 5000, SAMPLES_PER_PACKET = 5, TIMING_ERROR = 0xFFFFFFFF;
+const SERVICE_UUID = "19b10000-e8f2-537e-4f6c-d104768a1214";
+const DATA_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
+// EOG_Question_Stream firmware (one recording per question)
+const Q_SERVICE = "6b6f3000-92b2-4732-9baa-5d568a260e0f";
+const Q_DATA = "6b6f3001-92b2-4732-9baa-5d568a260e0f";
+const Q_CMD = "6b6f3002-92b2-4732-9baa-5d568a260e0f";
+const Q_ANSWER_FROM = 0.8;       // per-question records: ignore the first 0.8 s (eyes may still be coming back)
+const Q_PAUSE_MS = 1200;         // pause after an answer is shown before the next question
+const ANSWER_LAG = 0.2;          // decisions come ~0.2 s after the eye starts to move
+const CONF_LOW = 0.9;
+const INFO = ["다시 물어서 받은 답", "한 번 더 물어봄", "다시 물어도 응답 없음"];   // flags that are information, not warnings
+const FILL_GAP = 25;             // lost BLE packets: gaps up to 25 samples (0.1 s) are filled linearly
+const FILL_MAX = 0.10;           // ... as long as at most 10 % of the record is missing (tested: same answers)
+
+// alert: which answer needs staff attention ("yes" / "no" / null)
+const BANK = {
+  "통증": [
+    {q: "지금 아픈 곳이 있나요?", alert: "yes"},
+    {q: "진통제가 더 필요한가요?", alert: "yes"},
+    {q: "통증이 아까보다 심해졌나요?", alert: "yes"},
+    {q: "{부위}가 아픈가요?", alert: "yes", part: true},
+    {q: "통증 때문에 잠을 못 잤나요?", alert: "yes"},
+  ],
+  "생활 요구": [
+    {q: "물이 필요한가요?", alert: "yes"},
+    {q: "배가 고픈가요?", alert: "yes"},
+    {q: "화장실(소변·대변)에 가고 싶나요?", alert: "yes"},
+    {q: "보호자를 불러 드릴까요?", alert: "yes"},
+    {q: "지금 쉬고 싶나요?", alert: null},
+  ],
+  "자세·환경": [
+    {q: "자세를 바꾸고 싶나요?", alert: "yes"},
+    {q: "지금 자세가 불편한가요?", alert: "yes"},
+    {q: "더운가요?", alert: "yes"},
+    {q: "추운가요?", alert: "yes"},
+    {q: "불을 끄거나 어둡게 할까요?", alert: "yes"},
+  ],
+  "증상·상태": [
+    {q: "숨쉬기 힘든가요?", alert: "yes"},
+    {q: "가래 때문에 답답한가요?", alert: "yes"},
+    {q: "속이 메스껍거나 토할 것 같나요?", alert: "yes"},
+    {q: "어지러운가요?", alert: "yes"},
+    {q: "가려운 곳이 있나요?", alert: "yes"},
+    {q: "어젯밤 잠을 잘 잤나요?", alert: "no"},
+  ],
+};
+const PARTS = ["머리", "가슴", "배", "허리", "팔", "다리", "수술 부위", "목"];
+const CHECK_Q = {q: "제 말이 들리면 '예'로 답해 주세요.", alert: null, cat: "확인", expect: "yes"};
+
+const el = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("eogSurvey:" + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem("eogSurvey:" + k, JSON.stringify(v)); } catch (_) {} },
+};
+
+let rightIsYes = store.get("rightIsYes", true);
+let selected = store.get("selected", []);        // [{q, cat, alert}]
+let customBank = store.get("custom", []);
+let activeTab = Object.keys(BANK)[0];
+let device = null, characteristic = null;
+let boardMode = null;            // "buffered" (EOG_Buffered_5000) or "question" (EOG_Question_Stream)
+let qData = null, qCmd = null, qPacketBytes = 20, qState = null;
+let survey = null;   // {items, rounds, round, results:[], raw:[] , startedAt}
+let rec = null;      // current recording state
+
+function speak(text) {
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; u.rate = 1.05; speechSynthesis.speak(u); } catch (_) {}
+}
+function big(num, text) {
+  el("big").style.display = num === null ? "none" : "flex";
+  el("bigNum").textContent = num ?? ""; el("bigText").textContent = text ?? "";
+}
+function show(id) { ["setup", "run", "result"].forEach(s => el(s).classList.toggle("hidden", s !== id)); window.scrollTo(0, 0); }
+
+// ---------------- setup screen ----------------
+function renderMap() {
+  el("mapYes").textContent = rightIsYes ? "오른쪽 = 예 (O)" : "왼쪽 = 예 (O)";
+  el("mapNo").textContent = rightIsYes ? "왼쪽 = 아니오 (X)" : "오른쪽 = 아니오 (X)";
+  el("mapYes").parentElement.firstChild.textContent = rightIsYes ? "👉 " : "👈 ";
+  el("mapNo").parentElement.firstChild.textContent = rightIsYes ? "👈 " : "👉 ";
+}
+
+function renderTabs() {
+  const tabs = el("tabs"); tabs.replaceChildren();
+  [...Object.keys(BANK), "직접 입력"].forEach(name => {
+    const b = document.createElement("button"); b.className = "tab" + (name === activeTab ? " on" : ""); b.textContent = name;
+    b.onclick = () => { activeTab = name; renderTabs(); renderBank(); }; tabs.append(b);
+  });
+}
+
+function isSelected(q) { return selected.some(s => s.q === q); }
+
+function renderBank() {
+  const bank = el("bank"); bank.replaceChildren();
+  const list = activeTab === "직접 입력" ? customBank.map(q => ({q, alert: "yes"})) : BANK[activeTab];
+  if (!list.length) { bank.innerHTML = '<div class="sub" style="padding:8px 4px">아래 칸에 질문을 입력하고 추가하세요.</div>'; return; }
+  for (const item of list) {
+    const lab = document.createElement("label");
+    if (item.part) {
+      const sel = document.createElement("select"); PARTS.forEach(p => { const o = document.createElement("option"); o.textContent = p; sel.append(o); });
+      const add = document.createElement("button"); add.className = "ghost small"; add.textContent = "추가"; add.type = "button";
+      add.onclick = () => { addItem({q: item.q.replace("{부위}", sel.value), cat: activeTab, alert: item.alert}); };
+      const span = document.createElement("span"); span.style.flex = "1"; span.textContent = "부위 선택 → ";
+      span.append(sel, document.createTextNode(" 가 아픈가요?"));
+      lab.append(span, add);
+    } else {
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = isSelected(item.q);
+      cb.onchange = () => cb.checked ? addItem({q: item.q, cat: activeTab, alert: item.alert}) : removeItem(item.q);
+      const span = document.createElement("span"); span.style.flex = "1"; span.textContent = item.q;
+      lab.append(cb, span);
+      if (activeTab === "직접 입력") {
+        const del = document.createElement("button"); del.className = "ghost small"; del.textContent = "목록에서 삭제"; del.type = "button";
+        del.onclick = e => { e.preventDefault(); customBank = customBank.filter(q => q !== item.q); store.set("custom", customBank); removeItem(item.q); renderBank(); };
+        lab.append(del);
+      }
+    }
+    bank.append(lab);
+  }
+}
+
+function addItem(item) {
+  if (isSelected(item.q)) return;
+  selected.push(item); store.set("selected", selected); renderSelected(); renderBank();
+}
+function removeItem(q) { selected = selected.filter(s => s.q !== q); store.set("selected", selected); renderSelected(); renderBank(); }
+
+function surveyItems() { return (el("check").checked ? [CHECK_Q] : []).concat(selected); }
+
+function renderSelected() {
+  const ol = el("selected"); ol.replaceChildren();
+  const items = surveyItems();
+  items.forEach((it, i) => {
+    if (i % PER_ROUND === 0 && items.length > PER_ROUND) {
+      const sep = document.createElement("div"); sep.className = "roundsep";
+      sep.textContent = `묶음 ${i / PER_ROUND + 1} (20초 기록 1회)`; ol.append(sep);
+    }
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="num">${i + 1}</span><span class="txt"></span><span class="pill"></span>`;
+    li.querySelector(".txt").textContent = it.q; li.querySelector(".pill").textContent = it.cat;
+    if (it !== CHECK_Q) {
+      const idx = selected.indexOf(it);
+      const up = document.createElement("button"); up.className = "ghost small"; up.textContent = "↑"; up.disabled = idx === 0;
+      up.onclick = () => { [selected[idx - 1], selected[idx]] = [selected[idx], selected[idx - 1]]; store.set("selected", selected); renderSelected(); };
+      const rm = document.createElement("button"); rm.className = "ghost small"; rm.textContent = "✕";
+      rm.onclick = () => removeItem(it.q);
+      li.append(up, rm);
+    }
+    ol.append(li);
+  });
+  const n = items.length, rounds = Math.ceil(n / PER_ROUND);
+  el("countInfo").textContent = !n ? "" : boardMode === "question" ? `${n}문항 · 질문마다 바로 결과 (약 ${Math.round(n * (Q_SEC + 2.5))}초)` :
+    `${n}문항 · ${rounds}묶음 (보드 한 번에 ${PER_ROUND}문항 = 20초)`;
+  el("startBtn").disabled = !n || !characteristic;
+  el("setupMsg").textContent = !n ? "질문을 1개 이상 고르세요." : !characteristic ? "보드를 연결하면 시작할 수 있어요. (보드 없이: 저장된 CSV로 시험)" :
+    boardMode === "question" ? "" :
+    rounds > 1 ? `문항이 ${PER_ROUND}개를 넘어서 ${rounds}번 나눠서 기록합니다. 묶음마다 결과 받는 시간(1~3분)이 있어요.` : "";
+}
+
+// ---------------- BLE ----------------
+async function connect() {
+  try {
+    el("bleState").textContent = "보드 찾는 중…";
+    device = await navigator.bluetooth.requestDevice({filters: [{name: "XIAO_EOG"}, {name: "XIAO_EOGQ"}, {services: [SERVICE_UUID]}, {services: [Q_SERVICE]}],
+      optionalServices: [SERVICE_UUID, Q_SERVICE]});
+    device.addEventListener("gattserverdisconnected", () => {
+      characteristic = null; el("bleState").textContent = "연결 끊김"; renderSelected();
+      if (rec && rec.active) finishRecording("BLE 연결이 끊겼어요. " + rec.received + "/" + SAMPLE_COUNT + "개 받음.");
+    });
+    const server = await device.gatt.connect();
+    let qService = null;
+    try { qService = await server.getPrimaryService(Q_SERVICE); } catch (_) {}
+    if (qService) {
+      boardMode = "question";
+      qData = await qService.getCharacteristic(Q_DATA); qCmd = await qService.getCharacteristic(Q_CMD);
+      qData.addEventListener("characteristicvaluechanged", onQNotify);
+      await qData.startNotifications();
+      characteristic = qData;
+      el("bleState").textContent = "연결됨 · 질문 단위 보드 · 패킷 크기 확인 중";
+      await qProbe();
+    } else {
+      boardMode = "buffered";
+      const service = await server.getPrimaryService(SERVICE_UUID);
+      characteristic = await service.getCharacteristic(DATA_UUID);
+      characteristic.addEventListener("characteristicvaluechanged", onNotify);
+      el("bleState").textContent = "연결됨 · " + (device.name || "XIAO_EOG") + " (20초 기록 보드)";
+    }
+  } catch (e) {
+    el("bleState").textContent = "연결 실패: " + (e && e.message || e);
+  }
+  renderSelected();
+}
+
+function handlePacket(view) {
+  rec.packets++;
+  if (view.byteLength !== 14) rec.invalid++;
+  else {
+    const first = view.getUint32(0, true);
+    if (first === TIMING_ERROR) return "보드에서 4 ms 측정 일정이 밀려 기록이 중단됐어요. 이 묶음을 다시 해 주세요.";
+    const values = [0, 1, 2, 3, 4].map(i => view.getUint16(4 + 2 * i, true));
+    if (first % SAMPLES_PER_PACKET === 0 && first + SAMPLES_PER_PACKET <= SAMPLE_COUNT && values.every(v => v <= 4095)) {
+      rec.invalid = 0;
+      values.forEach((v, i) => { if (rec.samples[first + i] === null) { rec.samples[first + i] = v; rec.received++; } });
+      return rec.received === SAMPLE_COUNT ? "done" : null;
+    }
+    rec.invalid++;
+  }
+  return rec.invalid >= 3 ? "패킷 형식이 달라요. 보드에 EOG_Buffered_5000이 올라가 있는지 확인하세요." : null;
+}
+
+function onNotify(event) {
+  if (!rec || !rec.active) return;
+  const r = handlePacket(event.target.value);
+  const nowMs = performance.now();
+  if (!rec.firstPacketAt) rec.firstPacketAt = nowMs;
+  rec.lastPacketAt = nowMs;
+  if (r !== null) { finishRecording(r === "done" ? null : r); return; }
+  if (!rec.received) return;
+  el("progress").value = rec.received;
+  const gapMs = rec.packets > 1 ? (rec.lastPacketAt - rec.firstPacketAt) / (rec.packets - 1) : 0;
+  el("runMsg").textContent = `결과 받는 중 ${rec.received} / ${SAMPLE_COUNT} (${Math.round(rec.received / SAMPLE_COUNT * 100)}%) · 패킷 간격 ${gapMs.toFixed(0)} ms` +
+    (gapMs > 60 ? " · 연결이 느려 시간이 더 걸릴 수 있어요" : "");
+  if (nowMs - (rec.lastLive || 0) > 300) { rec.lastLive = nowMs; drawLive(); }
+  if (nowMs - (rec.lastProg || 0) > 700) { rec.lastProg = nowMs; progressive(); }
+}
+
+// Longest usable prefix: small gaps (lost packets) are allowed, big holes stop it.
+function usablePrefix() {
+  let end = 0, missing = 0, run = 0;
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    if (rec.samples[i] === null) { run++; missing++; if (run > FILL_GAP) return {end: i - run + 1, missing}; }
+    else { run = 0; end = i + 1; }
+  }
+  if (run && run <= FILL_GAP) end = SAMPLE_COUNT;     // a short tail lost at the very end
+  return {end, missing};
+}
+function filled(upto) {
+  const a = rec.samples.slice(0, upto);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== null) continue;
+    let j = i; while (j < a.length && a[j] === null) j++;
+    const L = i > 0 ? a[i - 1] : a[j], R = j < a.length ? a[j] : L;
+    for (let k = i; k < j; k++) a[k] = L + (R - L) * (k - i + 1) / (j - i + 1);
+    i = j;
+  }
+  return a;
+}
+// Answers appear question by question while the board is still sending (features only use past samples,
+// so judging a prefix gives the same decisions as judging the whole record).
+function progressive() {
+  if (!rec || !rec.active) return;
+  const {end, missing} = usablePrefix();
+  const items = roundItems(survey.round);
+  if (end === SAMPLE_COUNT && missing <= FILL_MAX * SAMPLE_COUNT) {
+    rec.filledCount = missing; finishRecording(null, filled(SAMPLE_COUNT)); return;
+  }
+  const ready = [0, 1, 2, 3].filter(i => end >= Math.min(SAMPLE_COUNT, ((i + 1) * Q_SEC + 0.7) * FS)).length;
+  if (ready <= (rec.shown || 0)) return;
+  const prefix = filled(end);
+  const missPrefix = prefix.length ? rec.samples.slice(0, end).filter(v => v === null).length / end : 1;
+  if (missPrefix > FILL_MAX) return;
+  const answers = answersFor(items, judgeEvents(prefix));
+  rec.shown = ready;
+  renderRunList(items, PER_ROUND, answers.slice(0, ready));
+}
+
+// ---------------- run one round ----------------
+function roundItems(round) { return survey.items.slice(round * PER_ROUND, (round + 1) * PER_ROUND); }
+
+function renderRunList(items, current, answers = []) {
+  const ol = el("qlist"); ol.replaceChildren();
+  for (let i = 0; i < PER_ROUND; i++) {
+    const li = document.createElement("li");
+    const it = items[i];
+    li.textContent = it ? it.q : "(질문 없음 · 정면 유지)";
+    const tm = document.createElement("span"); tm.className = "tm"; tm.textContent = `${i * Q_SEC}~${(i + 1) * Q_SEC}초`;
+    li.prepend(tm);
+    const a = answers[i];
+    if (a) { const b = document.createElement("span"); b.className = "ans" + (a.answer === "none" ? " none" : ""); b.textContent = label(a.answer); li.prepend(b); }
+    if (i === current) li.className = "now"; else if (current !== null && i < current) li.className = "done";
+    ol.append(li);
+  }
+}
+
+async function startRound() {
+  const items = roundItems(survey.round);
+  show("run");
+  el("runTitle").textContent = survey.rounds > 1 ? `묶음 ${survey.round + 1} / ${survey.rounds}` : "질문";
+  el("progress").classList.add("hidden"); el("progress").value = 0;
+  el("runMsg").textContent = ""; renderRunList(items, null);
+  el("livePlot").classList.add("hidden"); el("liveNote").textContent = "";
+  rec = {active: true, samples: new Array(SAMPLE_COUNT).fill(null), received: 0, packets: 0, invalid: 0, startedAt: 0, timer: null, spoken: -1};
+  try { await characteristic.stopNotifications(); } catch (_) {}       // board starts a fresh 20 s record on subscribe
+  try { await characteristic.startNotifications(); }
+  catch (e) { rec.active = false; alert("알림 시작 실패: " + (e && e.message || e)); show("setup"); return; }
+  rec.startedAt = performance.now();
+  if (!el("tts").checked) speak("정면을 보세요");
+  rec.timer = setInterval(() => tick(items), 100);
+}
+
+function tick(items) {
+  if (!rec || !rec.active) return;
+  const s = (performance.now() - rec.startedAt) / 1000;
+  if (s < PREPARE_S) { big(Math.ceil(PREPARE_S - s), "정면을 보세요"); el("runTime").textContent = "준비"; return; }
+  const k = s - PREPARE_S;
+  if (k < RECORD_S) {
+    big(null);
+    const q = Math.floor(k / Q_SEC);
+    if (q !== rec.spoken) {
+      rec.spoken = q; renderRunList(items, q);
+      if (el("tts").checked) speak(items[q] ? items[q].q : "정면을 보세요");
+    }
+    el("qbar").style.width = ((k % Q_SEC) / Q_SEC * 100) + "%";
+    el("runTime").textContent = `질문 ${q + 1} / ${PER_ROUND} · ${Math.ceil(Q_SEC - (k % Q_SEC))}초`;
+    return;
+  }
+  if (rec.received && performance.now() - (rec.lastProg || 0) > 700) { rec.lastProg = performance.now(); progressive(); }
+  if (rec.spoken !== PER_ROUND) {
+    rec.spoken = PER_ROUND; renderRunList(items, PER_ROUND); el("qbar").style.width = "100%";
+    el("runTime").textContent = "기록 끝"; el("progress").classList.remove("hidden");
+    el("runMsg").textContent = "결과 받는 중… (보통 1~3분)"; speak("기록이 끝났습니다");
+  }
+  if (s > PREPARE_S + RECORD_S + 240) finishRecording("시간 초과 · " + rec.received + "/" + SAMPLE_COUNT + "개만 받음. 이 묶음을 다시 해 주세요.");
+}
+
+async function finishRecording(error, data = null) {
+  if (!rec || !rec.active) return;
+  rec.active = false; clearInterval(rec.timer); big(null);
+  try { await characteristic.stopNotifications(); } catch (_) {}
+  if (error) { el("runMsg").textContent = "⚠ " + error; addRetry(); return; }
+  completeRound(data || rec.samples.slice(), rec.filledCount || 0);
+}
+
+function drawLive() {
+  const c = el("livePlot"); c.classList.remove("hidden");
+  const ctx = c.getContext("2d"), W = c.width, H = c.height, pad = 30;
+  ctx.clearRect(0, 0, W, H);
+  const vals = rec.samples.filter(v => v !== null); if (vals.length < 50) return;
+  const sorted = vals.slice().sort((a, b) => a - b);
+  let lo = sorted[Math.floor(sorted.length * 0.005)], hi = sorted[Math.floor(sorted.length * 0.995)];
+  const m = Math.max(40, (hi - lo) * 0.15); lo -= m; hi += m;
+  const X = i => pad + (W - pad - 10) * i / (SAMPLE_COUNT - 1), Y = v => 8 + (H - 36) * (1 - (v - lo) / (hi - lo));
+  for (let q = 0; q < PER_ROUND; q++) {
+    ctx.fillStyle = q % 2 ? "rgba(220,38,38,.06)" : "rgba(220,38,38,.12)";
+    ctx.fillRect(X(q * Q_SEC * FS), 8, X(Q_SEC * FS) - X(0), H - 36);
+    ctx.fillStyle = "#991b1b"; ctx.font = "20px sans-serif"; ctx.fillText("Q" + (q + 1), X(q * Q_SEC * FS) + 6, 30);
+  }
+  ctx.strokeStyle = "#374151"; ctx.lineWidth = 1.2; ctx.beginPath(); let pen = false;
+  rec.samples.forEach((v, i) => { if (v === null) { pen = false; return; } if (pen) ctx.lineTo(X(i), Y(v)); else { ctx.moveTo(X(i), Y(v)); pen = true; } });
+  ctx.stroke();
+  el("liveNote").textContent = "보드 메모리에 저장된 20초 신호가 휴대폰으로 들어오는 중 · 질문 구간이 채워지는 대로 답이 먼저 표시됩니다";
+}
+
+function addRetry() {
+  const b = document.createElement("button"); b.textContent = "이 묶음 다시 기록"; b.style.marginTop = "10px";
+  b.onclick = () => startRound(); el("runMsg").append(document.createElement("br"), b);
+}
+
+// ---------------- judging ----------------
+let ML_MODEL = null;
+async function loadMlModel() {
+  try {
+    const res = await fetch("eog_model_v2.json", {cache: "no-cache"});
+    if (!res.ok) throw new Error(res.status);
+    ML_MODEL = await res.json();
+    el("modelInfo").textContent = `ML v2 · ${ML_MODEL.type.toUpperCase()} · 특징 ${ML_MODEL.features.length}개`;
+  } catch (e) {
+    el("modelSel").value = "old";
+    el("modelInfo").textContent = "eog_model_v2.json을 못 불러와 기존 모델 사용";
+  }
+}
+
+function judgeEvents(data) {
+  if (el("modelSel").value === "v2" && ML_MODEL) return mlJudge(ML_MODEL, data).events;
+  const engine = new Engine(EOG_MODEL); const ev = [];
+  data.forEach(v => { const r = engine.push(v, false); if (r && r.kind) ev.push({t: r.t, kind: r.kind === 1 ? "LEFT" : "RIGHT", p: r.score[r.kind]}); });
+  return ev;
+}
+
+// One answer per 5 s window: the first decision in the window. Returns to centre are
+// suppressed by the model; leftovers are flagged instead of silently trusted.
+function answersFor(items, events) {
+  const yesKind = rightIsYes ? "RIGHT" : "LEFT";
+  const out = [];
+  for (let i = 0; i < PER_ROUND; i++) {
+    const a = i * Q_SEC + ANSWER_LAG, b = (i + 1) * Q_SEC + ANSWER_LAG;
+    const inWin = events.filter(e => e.t >= a && e.t < b);
+    const r = {index: i, item: items[i] || null, answer: "none", p: null, t: null, flags: []};
+    if (inWin.length) {
+      const e = inWin[0];
+      r.answer = e.kind === yesKind ? "yes" : "no"; r.p = e.p; r.t = e.t; r.kind = e.kind;
+      if (e.p < CONF_LOW) r.flags.push("확신도 낮음");
+      if (inWin.some(x => x.kind !== e.kind)) r.flags.push("양쪽 움직임 모두 감지");
+      const prev = out[i - 1];
+      if (prev && prev.t !== null && prev.kind !== e.kind && e.t - prev.t < 1.6 && prev.t - (i - 1) * Q_SEC > Q_SEC - 1.2)
+        r.flags.push("앞 질문에서 돌아오는 동작일 수 있음");
+    }
+    if (!items[i] && r.answer !== "none") r.flags.push("질문 없는 구간에서 움직임");
+    out.push(r);
+  }
+  return out;
+}
+
+function completeRound(data, filledCount = 0) {
+  const items = roundItems(survey.round);
+  survey.filled = (survey.filled || 0) + filledCount;
+  const events = judgeEvents(data);
+  const answers = answersFor(items, events);
+  survey.raw[survey.round] = {data, events, items};
+  answers.filter(a => a.item).forEach(a => { survey.results[survey.round * PER_ROUND + a.index] = a; });
+  speak("결과가 나왔습니다");
+  renderResult();
+}
+
+// ---------------- results ----------------
+function label(a) { return a === "yes" ? "예" : a === "no" ? "아니오" : "응답 없음"; }
+
+function renderResult() {
+  show("result");
+  const now = new Date();
+  const done = survey.results.filter(Boolean).length;
+  el("resMeta").textContent = [el("patient").value, el("staff").value, now.toLocaleString("ko-KR"),
+    `${done}/${survey.items.length}문항`, rightIsYes ? "오른쪽=예" : "왼쪽=예",
+    survey.filled ? `전송 중 빠진 ${survey.filled}샘플(${(survey.filled / SAMPLE_COUNT * 100).toFixed(1)}%) 보간` : ""].filter(Boolean).join(" · ");
+  const body = el("resBody"); body.replaceChildren();
+  survey.items.forEach((it, i) => {
+    const r = survey.results[i];
+    const tr = document.createElement("tr");
+    const td0 = document.createElement("td"); td0.textContent = i + 1; td0.className = "conf";
+    const tdq = document.createElement("td"); tdq.textContent = it.q;
+    if (r && r.p) { const c = document.createElement("div"); c.className = "conf"; c.textContent = `확신도 ${(r.p * 100).toFixed(0)}% · ${survey.mode === "question" ? "질문 시작 후 " : ""}${r.t.toFixed(1)}초`; tdq.append(c); }
+    if (r) r.flags.forEach(f => { const s = document.createElement("span"); s.className = "flag";
+      if (INFO.includes(f)) { s.style.background = "#e0e7ff"; s.style.color = "#3730a3"; s.textContent = f; } else s.textContent = "재확인 권장 · " + f;
+      tdq.append(document.createElement("br"), s); });
+    const ta = truthAns(i);
+    if (ta && r) { const s = document.createElement("span"); s.className = "flag"; s.style.background = r.answer === ta ? "#dcfce7" : "#fee2e2";
+      s.style.color = r.answer === ta ? "#14532d" : "#991b1b"; s.textContent = (r.answer === ta ? "정답 일치" : "정답 불일치") + " (정답: " + label(ta) + ")"; tdq.append(document.createElement("br"), s); }
+    if (it === CHECK_Q && r && r.answer !== "yes") { const s = document.createElement("span"); s.className = "flag"; s.textContent = "확인 질문 실패 · 이번 결과 신뢰도 낮음"; tdq.append(document.createElement("br"), s); }
+    tr.append(td0, tdq);
+    for (const opt of ["yes", "no", "none"]) {
+      const td = document.createElement("td"); td.className = "opt" + (r && r.answer === opt ? " on" + (opt === "none" ? " none" : "") : "");
+      td.textContent = r ? (r.answer === opt ? (opt === "yes" ? "✔ 예" : opt === "no" ? "✔ 아니오" : "—") : "") : "대기";
+      tr.append(td);
+    }
+    body.append(tr);
+  });
+  // staff attention list
+  const need = survey.items.map((it, i) => ({it, r: survey.results[i]}))
+    .filter(x => x.r && x.it.alert && x.r.answer === x.it.alert);
+  const unclear = survey.items.map((it, i) => ({it, r: survey.results[i]})).filter(x => x.r && (x.r.answer === "none" || x.r.flags.some(f => !INFO.includes(f))));
+  const box = el("alerts"); box.replaceChildren();
+  const div = document.createElement("div"); div.className = "alertbox";
+  div.innerHTML = "<b>의료진 확인 필요</b>";
+  const ul = document.createElement("ul"); ul.style.margin = "6px 0 0"; ul.style.paddingLeft = "18px";
+  need.forEach(x => { const li = document.createElement("li"); li.textContent = `${x.it.q} → ${label(x.r.answer)}`; ul.append(li); });
+  if (!need.length) { const li = document.createElement("li"); li.textContent = "요청·불편 사항 없음"; ul.append(li); }
+  div.append(ul);
+  if (unclear.length) {
+    const p = document.createElement("div"); p.className = "sub"; p.style.marginTop = "6px";
+    p.textContent = `응답 없음·재확인 권장 ${unclear.length}문항: ` + unclear.map(x => survey.items.indexOf(x.it) + 1 + "번").join(", ");
+    div.append(p);
+  }
+  box.append(div);
+  const check = survey.items[0] === CHECK_Q ? survey.results[0] : null;
+  const scored = survey.items.map((_, i) => [truthAns(i), survey.results[i]]).filter(([t, r]) => t && r);
+  el("trust").textContent = [check ? (check.answer === "yes" ? "✔ 확인 질문 통과" : "⚠ 확인 질문 실패") : "",
+    scored.length ? `정답 일치 ${scored.filter(([t, r]) => t === r.answer).length}/${scored.length}` : ""].filter(Boolean).join(" · ");
+  const more = survey.round + 1 < survey.rounds;
+  el("nextRound").classList.toggle("hidden", !more);
+  if (more) el("nextRound").textContent = `다음 묶음 질문 시작 (${(survey.round + 1) * PER_ROUND + 1}~${Math.min(survey.items.length, (survey.round + 2) * PER_ROUND)}번)`;
+  el("reask").disabled = !survey.items.some((it, i) => survey.results[i] && survey.results[i].answer === "none");
+  drawPlot();
+}
+
+function drawPlot() {
+  const last = survey.raw[survey.round]; if (!last) return;
+  const c = el("plot"), ctx = c.getContext("2d"), W = c.width, H = c.height, pad = 40;
+  const data = last.data; ctx.clearRect(0, 0, W, H);
+  const sorted = Array.from(data).filter(Number.isFinite).sort((a, b) => a - b);
+  let lo = sorted[Math.floor(sorted.length * 0.002)], hi = sorted[Math.floor(sorted.length * 0.998)];
+  const m = Math.max(40, (hi - lo) * 0.15); lo -= m; hi += m;
+  const X = i => pad + (W - pad - 10) * i / (data.length - 1), Y = v => 10 + (H - 40) * (1 - (v - lo) / (hi - lo));
+  const nWin = last.nWin || PER_ROUND, total = nWin * Q_SEC;
+  for (let q = 0; q < nWin; q++) {
+    ctx.fillStyle = q % 2 ? "rgba(220,38,38,.06)" : "rgba(220,38,38,.12)";
+    ctx.fillRect(X(q * Q_SEC * FS), 10, X(Q_SEC * FS) - X(0), H - 40);
+    ctx.fillStyle = "#991b1b"; ctx.font = "22px sans-serif"; ctx.fillText(`Q${survey.round * PER_ROUND + q + 1}`, X(q * Q_SEC * FS) + 8, 34);
+  }
+  ctx.strokeStyle = "#374151"; ctx.lineWidth = 1.3; ctx.beginPath(); let pen = false;
+  data.forEach((v, i) => { if (!Number.isFinite(v)) { pen = false; return; } if (pen) ctx.lineTo(X(i), Y(v)); else { ctx.moveTo(X(i), Y(v)); pen = true; } });
+  ctx.stroke();
+  ctx.fillStyle = "#6b7280"; ctx.font = "20px sans-serif";
+  const step = total > 60 ? 15 : 5;
+  for (let s = 0; s <= total; s += step) ctx.fillText(s + "s", X(s * FS) - 10, H - 8);
+  ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+  for (const e of last.events) {
+    ctx.strokeStyle = e.kind === "RIGHT" ? "#dc2626" : "#2563eb";
+    ctx.beginPath(); ctx.moveTo(X(e.t * FS), 10); ctx.lineTo(X(e.t * FS), H - 30); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  el("plotNote").textContent = survey.mode === "question" ? "질문마다 따로 측정한 5초 신호를 이어 붙인 그림 · 파란 선 왼쪽, 빨간 선 오른쪽" : survey.rounds > 1 ? `묶음 ${survey.round + 1}의 신호 · 파란 선 왼쪽, 빨간 선 오른쪽` : "파란 선 왼쪽, 빨간 선 오른쪽";
+}
+
+function download(name, text) {
+  const blob = new Blob(["\uFEFF" + text], {type: "text/csv"});
+  const file = new File([blob], name, {type: "text/csv"});
+  try { if (navigator.canShare && navigator.canShare({files: [file]})) { navigator.share({files: [file]}); return; } } catch (_) {}
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+function stamp() { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; }
+const csvCell = s => '"' + String(s ?? "").replace(/"/g, '""') + '"';
+
+function saveResults() {
+  const rows = [["번호", "분류", "질문", "응답", "확신도", "판정시각(s)", "비고", "정답(학습용)", "환자", "확인자"].map(csvCell).join(",")];
+  survey.items.forEach((it, i) => {
+    const r = survey.results[i];
+    rows.push([i + 1, it.cat, it.q, r ? label(r.answer) : "미측정", r && r.p ? r.p.toFixed(3) : "", r && r.t ? r.t.toFixed(2) : "",
+      r ? r.flags.join("; ") : "", truthAns(i) ? label(truthAns(i)) : "", el("patient").value, el("staff").value].map(csvCell).join(","));
+  });
+  download(`eog_survey_${stamp()}.csv`, rows.join("\n") + "\n");
+}
+function saveRaw() {
+  if (survey.mode === "question") {
+    const subj = el("subject").value.trim().replace(/[^A-Za-z0-9]/g, "") || "P00";
+    const tr = survey.truth.join("").replace(/-/g, "C");
+    const rows = ["time_s,adc,question"];
+    survey.items.forEach((_, i) => { const seg = survey.segments[i]; if (seg) seg.data.forEach((v, k) => rows.push(((i * Q_SEC * FS + k) * 0.004).toFixed(3) + "," + Math.round(v) + "," + (i + 1))); });
+    download(`eog_surveyq_${subj}_${stamp()}${tr ? "_true-" + tr : ""}_yes-${rightIsYes ? "R" : "L"}_cond-${el("cond").value}.csv`, rows.join("\n") + "\n");
+    return;
+  }
+  // same format as 측정.py so the files can go straight into the training data
+  survey.raw.forEach((r, k) => {
+    if (!r) return;
+    const order = r.items.map((it, i) => { const a = survey.results[k * PER_ROUND + i]; return a ? (a.kind === "RIGHT" ? "R" : a.kind === "LEFT" ? "L" : "C") : "C"; }).join("");
+    const tr = survey.truth.slice(k * PER_ROUND, (k + 1) * PER_ROUND).join("").replace(/-/g, "C");
+    const subj = el("subject").value.trim().replace(/[^A-Za-z0-9]/g, "") || "P00";
+    download(`eog_survey_${subj}_${stamp()}_r${k + 1}_pred-${order}${tr ? "_true-" + tr : ""}_yes-${rightIsYes ? "R" : "L"}_cond-${el("cond").value}.csv`, "time_s,adc\n" + r.data.map((v, i) => (i * 0.004).toFixed(3) + "," + v).join("\n") + "\n");
+  });
+}
+
+
+// ======================= question-by-question board (EOG_Question_Stream) =======================
+async function qWrite(text) {
+  if (!qCmd) return false;
+  const bytes = new TextEncoder().encode(text);
+  try {
+    if (qCmd.writeValueWithoutResponse) await qCmd.writeValueWithoutResponse(bytes); else await qCmd.writeValue(bytes);
+    return true;
+  } catch (e) {
+    try { await qCmd.writeValue(bytes); return true; } catch (_) { return false; }
+  }
+}
+
+let qProbeResolve = null;
+async function qProbe() {
+  const got = await new Promise(resolve => {
+    qProbeResolve = resolve;
+    qWrite("H");
+    setTimeout(() => resolve(0), 2500);
+  });
+  qProbeResolve = null;
+  qPacketBytes = got >= 20 ? Math.min(180, got & ~1) : 20;
+  await qWrite("P," + qPacketBytes);
+  el("bleState").textContent = `연결됨 · 질문 단위 보드 · 패킷 ${qPacketBytes}바이트` + (got ? "" : " (확인 실패, 기본값)");
+  renderSelected();
+}
+
+function onQNotify(event) {
+  const v = event.target.value, type = v.getUint8(0);
+  if (type === 0xA0) { if (qProbeResolve) qProbeResolve(v.byteLength); return; }
+  const cur = qState && qState.cur;
+  if (!cur || cur.done || !qState.active || v.byteLength < 2 || v.getUint8(1) !== cur.id) return;
+  if (type === 0xA1) { if (!cur.started) qStarted(); return; }
+  if (type === 0xD1 && v.byteLength >= 6) {
+    const off = v.getUint16(2, true), n = Math.min(v.getUint8(4), (v.byteLength - 6) >> 1);
+    for (let i = 0; i < n && off + i < cur.n; i++) {
+      if (cur.buf[off + i] === null) cur.received++;
+      cur.buf[off + i] = v.getUint16(6 + 2 * i, true);
+    }
+    if (!cur.started) qStarted();
+    el("runMsg").textContent = `결과 받는 중 ${cur.received} / ${cur.n}`;
+    return;
+  }
+  if (type === 0xA2) { cur.endSeen = true; qCheck(); return; }
+  if (type === 0xA3) { el("runMsg").textContent = "측정 일정이 밀려서 같은 질문을 다시 합니다"; qRetry(); }
+}
+
+function startQuestionSurvey() {
+  survey.mode = "question"; survey.rounds = 1; survey.round = 0; survey.segments = [];
+  qState = {active: true, i: 0, nextId: 1, cur: null, timer: null, reasked: new Set()};
+  show("run");
+  el("runTitle").textContent = "질문"; el("progress").classList.add("hidden");
+  el("livePlot").classList.add("hidden"); el("liveNote").textContent = "";
+  renderQList(-1);
+  const t0 = performance.now();
+  if (!el("tts").checked) speak("정면을 보세요");
+  const cd = setInterval(() => {
+    const s = (performance.now() - t0) / 1000;
+    if (!qState || !qState.active) { clearInterval(cd); big(null); return; }
+    if (s < PREPARE_S) { big(Math.ceil(PREPARE_S - s), "정면을 보세요"); return; }
+    clearInterval(cd); big(null); qAsk();
+  }, 100);
+}
+
+function qAsk(retry = 0) {
+  if (!qState.active) return;
+  if (qState.i >= survey.items.length) { qFinish(); return; }
+  const id = qState.nextId = (qState.nextId % 255) + 1;
+  qState.cur = {id, idx: qState.i, n: Math.round(Q_SEC * FS), buf: new Array(Math.round(Q_SEC * FS)).fill(null),
+                received: 0, started: false, endSeen: false, resends: 0, retry};
+  renderQList(qState.i, "준비");
+  el("runMsg").textContent = "보드에 측정 요청";
+  qWrite(`Q,${id},${Q_SEC * 1000}`);
+  clearTimeout(qState.timer);
+  qState.timer = setTimeout(() => { if (qState.cur && !qState.cur.started) qRetry(); }, 2500);
+}
+
+function qStarted() {
+  const cur = qState.cur; cur.started = true; cur.startAt = performance.now();
+  renderQList(qState.i);
+  const it = survey.items[qState.i];
+  if (el("tts").checked) speak(it.q);
+  el("runMsg").textContent = "측정 중 · 보드는 측정하는 동안 아무것도 보내지 않습니다";
+  const bar = () => {
+    if (!qState || qState.cur !== cur || !qState.active) return;
+    const k = (performance.now() - cur.startAt) / 1000;
+    el("qbar").style.width = Math.min(100, k / Q_SEC * 100) + "%";
+    el("runTime").textContent = `질문 ${qState.i + 1} / ${survey.items.length}` + (k < Q_SEC ? ` · ${Math.ceil(Q_SEC - k)}초` : " · 결과 받는 중");
+    if (k < Q_SEC + 0.3) requestAnimationFrame(bar);
+  };
+  requestAnimationFrame(bar);
+  clearTimeout(qState.timer);
+  qState.timer = setTimeout(() => qCheck(true), Q_SEC * 1000 + 3000);     // watchdog if the end marker is lost
+}
+
+function qMissing(cur) {
+  let first = -1, last = -1, count = 0;
+  cur.buf.forEach((v, i) => { if (v === null) { count++; if (first < 0) first = i; last = i; } });
+  return {first, last, count};
+}
+
+function qCheck(fromWatchdog = false) {
+  const cur = qState && qState.cur; if (!cur || cur.done || !qState.active) return;
+  const miss = qMissing(cur);
+  if (!miss.count) { qDone(cur.buf.slice()); return; }
+  if (!cur.endSeen && !fromWatchdog) return;
+  if (cur.resends < 4) {
+    cur.resends++; cur.endSeen = false;
+    qWrite(`R,${cur.id},${miss.first},${miss.last - miss.first + 1}`);
+    el("runMsg").textContent = `빠진 ${miss.count}개 다시 받는 중`;
+    clearTimeout(qState.timer); qState.timer = setTimeout(() => qCheck(true), 2500);
+    return;
+  }
+  // last resort: small gaps are filled (same rule as the 20 s mode), otherwise ask again
+  let run = 0, maxRun = 0; cur.buf.forEach(v => { run = v === null ? run + 1 : 0; maxRun = Math.max(maxRun, run); });
+  if (maxRun <= FILL_GAP && miss.count <= FILL_MAX * cur.n) {
+    const a = cur.buf.slice();
+    for (let i = 0; i < a.length; i++) if (a[i] === null) {
+      let j = i; while (j < a.length && a[j] === null) j++;
+      const L = i > 0 ? a[i - 1] : a[j], R = j < a.length ? a[j] : L;
+      for (let k = i; k < j; k++) a[k] = L + (R - L) * (k - i + 1) / (j - i + 1);
+      i = j;
+    }
+    survey.filled = (survey.filled || 0) + miss.count;
+    qDone(a);
+  } else qRetry();
+}
+
+function qRetry() {
+  const cur = qState.cur; if (!cur || cur.done) return;
+  cur.done = true; clearTimeout(qState.timer);
+  if (cur.retry >= 2) { el("runMsg").textContent = "⚠ 이 질문은 받지 못했습니다. 다음 질문으로 넘어갑니다."; 
+    survey.results[qState.i] = {index: qState.i, item: survey.items[qState.i], answer: "none", p: null, t: null, flags: ["전송 실패"]};
+    qState.i++; setTimeout(() => qAsk(), Q_PAUSE_MS); return; }
+  setTimeout(() => qAsk(cur.retry + 1), 600);
+}
+
+function qJudge(data) {
+  const events = judgeEvents(data);
+  const yesKind = rightIsYes ? "RIGHT" : "LEFT";
+  const inWin = events.filter(e => e.t >= Q_ANSWER_FROM && e.t < Q_SEC + ANSWER_LAG);
+  const r = {index: qState ? qState.i : 0, item: null, answer: "none", p: null, t: null, flags: []};
+  if (inWin.length) {
+    const e = inWin[0];
+    r.answer = e.kind === yesKind ? "yes" : "no"; r.p = e.p; r.t = e.t; r.kind = e.kind;
+    if (e.p < CONF_LOW) r.flags.push("확신도 낮음");
+    if (inWin.some(x => x.kind !== e.kind)) r.flags.push("양쪽 움직임 모두 감지");
+  }
+  return {r, events};
+}
+
+function qDone(data) {
+  if (!qState.cur || qState.cur.done) return;        // late duplicate end markers must not advance twice
+  qState.cur.done = true;
+  clearTimeout(qState.timer);
+  const i = qState.i, it = survey.items[i];
+  const {r, events} = qJudge(data);
+  r.index = i; r.item = it;
+  const reask = r.answer === "none" && el("autoReask").checked && !qState.reasked.has(i);
+  if (reask) { qState.reasked.add(i); r.flags.push("한 번 더 물어봄"); }
+  else if (qState.reasked.has(i)) r.flags.push(r.answer === "none" ? "다시 물어도 응답 없음" : "다시 물어서 받은 답");
+  survey.results[i] = r;
+  survey.segments[i] = {data, events};
+  renderQList(i, null, true);
+  speak(label(r.answer));
+  el("runMsg").textContent = reask ? "응답이 없어서 같은 질문을 한 번 더 묻습니다" : "";
+  if (!reask) qState.i++;
+  setTimeout(() => qAsk(), Q_PAUSE_MS);
+}
+
+function qFinish(silent = false) {
+  if (!silent && !qState.active) return;
+  qState.active = false; clearTimeout(qState.timer); qState.cur = null;
+  // one continuous view for the plot / raw file: segments side by side
+  const data = [], events = [];
+  survey.items.forEach((_, i) => {
+    const seg = survey.segments[i]; const off = i * Q_SEC;
+    const d = seg ? seg.data : new Array(Math.round(Q_SEC * FS)).fill(NaN);
+    data.push(...d);
+    if (seg) seg.events.forEach(e => events.push({...e, t: e.t + off}));
+  });
+  survey.raw[0] = {data, events, items: survey.items, nWin: survey.items.length};
+  if (!silent) speak("설문이 끝났습니다");
+  renderResult();
+}
+
+function renderQList(current, status = null, answered = false) {
+  const ol = el("qlist"); ol.replaceChildren();
+  survey.items.forEach((it, i) => {
+    const li = document.createElement("li");
+    li.textContent = it.q;
+    const tm = document.createElement("span"); tm.className = "tm"; tm.textContent = `${i + 1}번`; li.prepend(tm);
+    const r = survey.results[i];
+    if (r && (i < current || answered && i === current)) {
+      const b = document.createElement("span"); b.className = "ans" + (r.answer === "none" ? " none" : ""); b.textContent = label(r.answer); li.prepend(b);
+    }
+    if (i === current && !answered) li.className = "now"; else if (i < current || (answered && i === current)) li.className = "done";
+    if (i === current && status) li.textContent += ` (${status})`;
+    ol.append(li);
+  });
+  const now = ol.querySelector(".now"); if (now && now.scrollIntoView) now.scrollIntoView({block: "center", behavior: "smooth"});
+}
+
+// ---------------- flow ----------------
+function newSurvey(items) {
+  const truth = el("truth").value.toUpperCase().replace(/[^OX\-]/g, "").split("");
+  survey = {items, rounds: Math.ceil(items.length / PER_ROUND), round: 0, results: [], raw: [], truth};
+}
+const truthAns = i => ({O: "yes", X: "no", "-": "none"})[survey.truth[i]] || null;
+el("startBtn").onclick = () => { newSurvey(surveyItems()); if (boardMode === "question") startQuestionSurvey(); else startRound(); };
+el("nextRound").onclick = () => { survey.round++; if (characteristic) startRound(); else el("file").click(); };
+el("reask").onclick = () => {
+  // only questions the patient really did not answer (kept looking straight ahead)
+  const items = survey.items.filter((it, i) => { const r = survey.results[i]; return r && r.answer === "none"; });
+  if (!items.length) return;
+  newSurvey(items); show("setup"); el("setupMsg").textContent = "";
+  if (boardMode === "question") startQuestionSurvey(); else if (characteristic) startRound(); else el("file").click();
+};
+el("newSurvey").onclick = () => { survey = null; show("setup"); renderSelected(); };
+el("saveRes").onclick = saveResults; el("saveRaw").onclick = saveRaw; el("print").onclick = () => window.print();
+el("abort").onclick = () => { if (qState) { qState.active = false; clearTimeout(qState.timer); qWrite("X"); }
+  if (rec) { rec.active = false; clearInterval(rec.timer); } big(null); try { characteristic && characteristic.stopNotifications(); } catch (_) {} show("setup"); };
+el("connect").onclick = connect;
+el("swapMap").onclick = () => { rightIsYes = !rightIsYes; store.set("rightIsYes", rightIsYes); renderMap(); };
+el("addCustom").onclick = () => {
+  const q = el("custom").value.trim(); if (!q) return;
+  if (!customBank.includes(q)) { customBank.push(q); store.set("custom", customBank); }
+  addItem({q, cat: "직접 입력", alert: "yes"}); el("custom").value = ""; activeTab = "직접 입력"; renderTabs(); renderBank();
+};
+el("custom").addEventListener("keydown", e => { if (e.key === "Enter") el("addCustom").click(); });
+el("clearSel").onclick = () => { selected = []; store.set("selected", selected); renderSelected(); renderBank(); };
+el("check").onchange = renderSelected;
+el("modelSel").onchange = () => {
+  if (!survey) return;
+  if (survey.mode === "question") {
+    survey.items.forEach((it, i) => { const seg = survey.segments[i]; if (!seg) return;
+      const {r, events} = qJudge(seg.data); r.index = i; r.item = it; survey.results[i] = r; seg.events = events; });
+    qFinish(true); return;
+  }
+  survey.raw.forEach((r, k) => {
+    if (!r) return; r.events = judgeEvents(r.data);
+    answersFor(r.items, r.events).filter(a => a.item).forEach(a => { survey.results[k * PER_ROUND + a.index] = a; });
+  });
+  renderResult();
+};
+// test without the board: a saved 20 s CSV (time_s,adc) is judged as the current round
+el("testCsv").onclick = () => { if (!surveyItems().length) { el("setupMsg").textContent = "질문을 먼저 고르세요."; return; } newSurvey(surveyItems()); el("file").click(); };
+el("file").onchange = () => {
+  const f = el("file").files[0]; el("file").value = ""; if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = String(reader.result).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    let col = 0, rows = lines;
+    if (/[a-z]/i.test(lines[0])) { col = Math.max(0, lines[0].split(",").map(s => s.trim().toLowerCase()).indexOf("adc")); rows = lines.slice(1); }
+    const data = rows.map(l => Number(l.split(",")[col])).filter(Number.isFinite).slice(0, SAMPLE_COUNT);
+    if (data.length < 1000) { alert("샘플이 너무 적어요."); return; }
+    completeRound(data);
+  };
+  reader.readAsText(f);
+};
+
+renderMap(); renderTabs(); renderBank(); renderSelected(); loadMlModel();
+if (!navigator.bluetooth) { el("bleState").textContent = "이 브라우저는 블루투스 미지원 (아이폰은 Bluefy)"; el("connect").disabled = true; }
+</script>
+</body>
+</html>
