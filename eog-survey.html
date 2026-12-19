@@ -1,0 +1,228 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>눈으로 답하기</title><style>
+body{margin:0;background:#edf4f2;color:#172c28;font:17px/1.6 system-ui,sans-serif}main{max-width:600px;margin:auto;padding:36px 18px}section{background:white;padding:22px;border-radius:16px;margin:16px 0}button{font:inherit;color:white;background:#126659;border:0;border-radius:10px;padding:12px 18px;cursor:pointer}button:disabled{opacity:.5}progress{width:100%}li{margin:.5rem 0}#cue{font-size:1.35rem;min-height:2em}
+</style><main><h1>눈으로 답하기</h1><p>EOG로 네 가지 질문에 답하는 의사소통 시제품</p><section><b>왼쪽은 예 · 오른쪽은 아니요</b><p>질문이 화면에 뜨면 눈을 한 번 움직인 뒤 정면으로 돌아오세요. 건너뛰려면 정면을 유지하세요.</p><button id="start">XIAO 연결하고 시작</button><p id="cue" aria-live="polite"></p><p id="status" role="status">측정 20초 · 전송 약 40초</p><progress id="progress" max="5000" value="0" aria-label="수신한 샘플"></progress></section><section><h2>응답 결과</h2><ol id="results"></ol></section></main><script>const EOG_MODEL = {"name":"logistic","threshold":0.7,"cooldown":1.4,"votes":4,"sampleRate":250,"hop":5,"edges":[0,10,25,50,80,125,195,270,350],"warmup":100,"haarWidths":[10,20,40,80],"referenceAmplitude":119.4708333333333,"models":{"logistic":{"mean":[-0.23772178345105255,-0.18141892150435018,-0.08832940799873723,-0.06307980092245594,-0.14461082006707987,-0.021419920674988567,0.021369802295660528,-0.14939237545231784,59.491137940965174],"scale":[68.44891173262043,68.790758419207,69.00579938334144,69.96219741442907,70.71902030712694,62.51069637640161,42.982060319127534,30.867500054040352,66.7526718756262],"weights":[[0.3028917475116495,-0.20938215531094734,0.259879729712635,2.438021836051048,1.5960183619749306,-4.258825321560185,1.470371352812325,0.09069092063550908,6.8391748506853],[-4.429000381410403,2.640704129718053,-3.8045293800442366,-10.010530579511599,6.1696659517389625,4.754311466060212,-4.226274709474312,-1.3161307184715432,-6.845249286204599],[4.126108633898768,-2.4313219744071133,3.5446496503316283,7.572508743460481,-7.765684313713915,-0.49548614450003825,2.755903356662016,1.225439797836029,0.00607443551937035]],"intercept":[8.309961350233378,-7.496984966783391,-0.8129763834499082]}}};
+function softmax(logits) {
+  const max = Math.max(...logits);
+  const values = logits.map(value => Math.exp(value - max));
+  const sum = values.reduce((a, b) => a + b);
+  return values.map(value => value / sum);
+}
+
+function classify(model, values) {
+  const probabilities = [];
+  for (const [name, parameters] of Object.entries(model.models)) {
+    if (name === "boosting") {
+      const score = parameters.base.slice();
+      for (const trees of parameters.trees) {
+        for (let cls = 0; cls < trees.length; cls++) {
+          const tree = trees[cls];
+          let index = 0;
+          while (!tree[index][5]) {
+            const [feature, threshold, low, high] = tree[index];
+            index = values[feature] <= threshold ? low : high;
+          }
+          score[cls] += tree[index][4];
+        }
+      }
+      probabilities.push(softmax(score));
+    } else {
+      const linear = parameters.mean.map((mean, i) => (values[i] - mean) / parameters.scale[i]);
+      const features = linear.slice();
+      if (name === "quadratic" || name === "wavelet") {
+        for (let i = 0; i < linear.length; i++) {
+          for (let j = i; j < linear.length; j++) features.push(linear[i] * linear[j]);
+        }
+      }
+      const score = parameters.weights.map((weights, cls) =>
+        weights.reduce((sum, weight, i) => sum + weight * features[i], parameters.intercept[cls]));
+      probabilities.push(softmax(score));
+    }
+  }
+  return [0, 1, 2].map(cls =>
+    probabilities.reduce((sum, prob) => sum + prob[cls], 0) / probabilities.length);
+}
+
+class Engine {
+  constructor(model) {
+    this.model = model;
+    this.history = new Float64Array(model.edges[model.edges.length - 1] + 1);
+    this.gain = 1;
+    this.polarity = 1;
+    this.reset();
+  }
+
+  reset() {
+    this.history.fill(0);
+    this.count = 0;
+    this.initial = 0;
+    this.sum = 0;
+    this.resetDecision();
+  }
+
+  resetDecision() {
+    this.streak = 0;
+    this.lastKind = 0;
+    this.lockedUntil = -1;
+    this.motionEvent = null;
+    this.personalVotes = 0;
+    this.personalKind = 0;
+  }
+
+  push(adc, muted = false) {
+    this.count++;
+    this.sum += adc;
+    if (this.count === 32) this.initial = this.sum / 32;
+    this.history[this.count % this.history.length] = this.sum;
+    const model = this.model;
+    if (this.count < model.warmup || (this.count - model.warmup) % model.hop) return null;
+    const prefix = lag => {
+      const index = this.count - lag;
+      return index < 0 ? index * this.initial : this.history[index % this.history.length];
+    };
+    const means = model.edges.slice(1).map((end, index) => {
+      const start = model.edges[index];
+      return (prefix(start) - prefix(end)) / (end - start);
+    });
+    const scale = this.gain * this.polarity;
+    const base = means[means.length - 1];
+    const differences = means.slice(0, -1).map(mean => (mean - base) * scale);
+    const previous = Math.max(...differences.slice(3).map(Math.abs));
+    const haar = model.haarWidths.map(width =>
+      ((prefix(0) - 2 * prefix(width) + prefix(2 * width)) / width) * scale);
+    const values = [...differences, (means[0] - means[2]) * scale, previous, ...haar];
+    const t = (this.count - 1) / model.sampleRate;
+    const rawMotion = ((means[0] + means[1]) / 2) - base;
+    const motion = Math.abs(haar[0] / scale);
+    if (muted) return {t, rawMotion, motion};
+    const score = classify(model, values);
+    const kind = score[1] >= score[2] ? 1 : 2;
+    if (t < this.lockedUntil) return {t, rawMotion, score};
+    if (this.personalThreshold) {
+      // Calibrated polarity lets weak but repeatable movements pass even when
+      // their amplitude differs from the training recordings.
+      const signed = rawMotion * this.polarity;
+      const direction = signed < 0 ? 1 : 2;
+      const aboveThreshold = Math.abs(signed) >= this.personalThreshold;
+      const modelDisagrees = score[kind] >= model.threshold && kind !== direction;
+      if (!aboveThreshold || modelDisagrees) {
+        this.personalVotes = 0;
+        return {t, rawMotion, score};
+      }
+      this.personalVotes = direction === this.personalKind ? this.personalVotes + 1 : 1;
+      this.personalKind = direction;
+      if (this.personalVotes < 3) return {t, rawMotion, score};
+      this.resetDecision();
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: direction};
+    }
+    if (this.motionThreshold) {
+      // Use a short window after the measured movement begins.
+      if (!this.motionEvent && motion >= this.motionThreshold) {
+        this.motionEvent = {end: t + 0.12, kind, confidence: 0};
+      }
+      const event = this.motionEvent;
+      if (!event) return {t, rawMotion, score};
+      if (score[kind] > event.confidence) {
+        event.kind = kind;
+        event.confidence = score[kind];
+      }
+      if (t < event.end) return {t, rawMotion, score};
+      this.motionEvent = null;
+      if (event.confidence < model.threshold) return {t, rawMotion, score};
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: event.kind};
+    }
+    if (score[kind] < model.threshold) {
+      this.streak = 0;
+      this.lastKind = 0;
+      return {t, rawMotion, score};
+    }
+    this.streak = kind === this.lastKind ? this.streak + 1 : 1;
+    this.lastKind = kind;
+    if (this.streak < model.votes) return {t, rawMotion, score};
+    this.resetDecision();
+    this.lockedUntil = t + model.cooldown;
+    return {t, rawMotion, score, kind};
+  }
+}
+
+
+const questions=['불편한 곳이 있나요?','물이 필요한가요?','자세를 바꾸고 싶나요?','보호자를 부를까요?'];
+const service='19b10000-e8f2-537e-4f6c-d104768a1214';
+const $=id=>document.getElementById(id);
+let active;
+function analyze(samples){
+  const detector=new Engine(EOG_MODEL), answers=Array(4).fill(null);
+  samples.forEach((adc,i)=>{
+    const slot=Math.floor(i/1250),phase=i%1250;
+    const frame=detector.push(adc,phase<250||phase>=925||answers[slot]!==null);
+    if(frame?.kind)answers[slot]=frame.kind;
+  });
+  return answers;
+}
+function finish(state,message){
+  if(active!==state)return;
+  active=null;
+  clearInterval(state.timer);
+  if(state.device?.gatt.connected)state.device.gatt.disconnect();
+  $('start').disabled=false;
+  $('cue').textContent='';
+  $('status').textContent=message;
+}
+$('start').onclick=async()=>{
+  if(active)return;
+  const state={samples:new Uint16Array(5000),seen:new Uint8Array(1000),count:0};
+  active=state;
+  $('start').disabled=true;
+  $('results').replaceChildren();
+  $('progress').value=0;
+  $('status').textContent='XIAO_EOG 연결 중';
+  try{
+    if(!navigator.bluetooth)throw Error('Bluefy에서 열어 주세요.');
+    const device=await navigator.bluetooth.requestDevice({filters:[{name:'XIAO_EOG'}],optionalServices:[service]});
+    state.device=device;
+    device.addEventListener('gattserverdisconnected',()=>finish(state,'연결이 끊겼어요. 다시 시작해 주세요.'),{once:true});
+    const server=await device.gatt.connect();
+    const notify=await (await server.getPrimaryService(service)).getCharacteristic('19b10001-e8f2-537e-4f6c-d104768a1214');
+    const receive=event=>{
+      if(active!==state)return;
+      const packet=event.target.value;
+      if(packet.byteLength!==14)return;
+      const index=packet.getUint32(0,true);
+      if(index===0xffffffff){finish(state,'측정 타이밍 오류. 다시 시작해 주세요.');return;}
+      if(index>=5000||index%5||state.seen[index/5])return;
+      const values=Array.from({length:5},(_,i)=>packet.getUint16(4+2*i,true));
+      if(values.some(v=>v>4095)){finish(state,'ADC 데이터 형식 오류');return;}
+      state.samples.set(values,index);
+      state.seen[index/5]=1;
+      state.count+=5;
+      $('progress').value=state.count;
+      if(state.count!==5000)return;
+      analyze(state.samples).forEach((kind,i)=>{
+        const row=document.createElement('li');
+        row.textContent=questions[i]+' — '+(['판정 보류','예','아니요'][kind??0]);
+        $('results').append(row);
+      });
+      finish(state,'분석 완료 · 5000개 샘플');
+    };
+    notify.addEventListener('characteristicvaluechanged',receive);
+    device.addEventListener('gattserverdisconnected',()=>notify.removeEventListener('characteristicvaluechanged',receive),{once:true});
+    await notify.startNotifications();
+    if(active!==state)return;
+    const started=performance.now();
+    state.timer=setInterval(()=>{
+      const t=(performance.now()-started)/1000-3;
+      if(t>107){finish(state,'수신 시간 초과 · '+state.count+' / 5000');return;}
+      if(t<0){$('cue').textContent='정면 준비 · '+Math.ceil(-t)+'초';$('status').textContent='준비 중';}
+      else if(t<20&&!state.count){
+        const phase=t%5;
+        $('cue').textContent=phase>=1&&phase<3.7?questions[Math.floor(t/5)]:'정면을 보세요';
+        $('status').textContent='측정 중 · '+Math.floor(t)+' / 20초';
+      }else{
+        $('cue').textContent='측정 종료';
+        $('status').textContent='수신 중 · '+state.count+' / 5000';
+      }
+    },100);
+  }catch(error){finish(state,'연결 실패 · '+error.message);}
+};
+</script></html>
