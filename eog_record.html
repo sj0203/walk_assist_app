@@ -66,7 +66,7 @@
       <label><input id="notch" type="checkbox"> 60 Hz notch</label>
     </div>
     <canvas id="plot" width="1400" height="520"></canvas>
-    <div class="legend">회색: ADC · 파란 선: 왼쪽 판정 · 빨간 선: 오른쪽 판정 · 음영: 처음 2초(정면 기준, 판정 안 함)</div>
+    <div class="legend">회색: ADC · 파란 선: 왼쪽 판정 · 빨간 선: 오른쪽 판정</div>
   </div>
 
   <div class="card">
@@ -234,7 +234,7 @@ const SAMPLE_COUNT = 5000;
 const SAMPLE_INTERVAL_S = 0.004;
 const SAMPLES_PER_PACKET = 5;
 const TIMING_ERROR = 0xFFFFFFFF;
-const MUTE_SAMPLES = 500;          // first 2 s: centre baseline, no decisions
+const MUTE_SAMPLES = 0;            // board already waited 3 s; judge from the first 0.4 s (model warmup)
 const PREPARE_S = 3, RECORD_S = 20;
 
 const el = id => document.getElementById(id);
@@ -451,7 +451,7 @@ async function start() {
     if (s < PREPARE_S) setStatus("준비 · 정면을 보세요", Math.ceil(PREPARE_S - s) + "초 뒤 측정 시작");
     else if (s < PREPARE_S + RECORD_S) {
       if (!spokeStart) { spokeStart = true; speak("시작"); }
-      if (!received) setStatus("측정 중", "남은 시간 " + Math.ceil(PREPARE_S + RECORD_S - s) + "초 · 처음 2초는 정면");
+      if (!received) setStatus("측정 중", "남은 시간 " + Math.ceil(PREPARE_S + RECORD_S - s) + "초");
     } else {
       if (!spokeEnd) { spokeEnd = true; speak("측정 끝. 데이터 받는 중"); }
       if (!received) setStatus("데이터 받는 중", "보드가 보내기 시작하길 기다리는 중");
