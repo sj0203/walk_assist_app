@@ -164,6 +164,7 @@ class Engine {
     this.streak = 0;
     this.lastKind = 0;
     this.lockedUntil = -1;
+    this.motionEvent = null;
   }
 
   push(adc, muted = false) {
@@ -190,10 +191,28 @@ class Engine {
     const values = [...differences, (means[0] - means[2]) * scale, previous, ...haar];
     const t = (this.count - 1) / model.sampleRate;
     const rawMotion = ((means[0] + means[1]) / 2) - base;
-    if (muted) return {t, rawMotion};
+    const motion = Math.abs(haar[0] / scale);
+    if (muted) return {t, rawMotion, motion};
     const score = classify(model, values);
     const kind = score[1] >= score[2] ? 1 : 2;
     if (t < this.lockedUntil) return {t, rawMotion, score};
+    if (this.motionThreshold) {
+      // Use a short window after the measured movement begins.
+      if (!this.motionEvent && motion >= this.motionThreshold) {
+        this.motionEvent = {end: t + 0.12, kind, confidence: 0};
+      }
+      const event = this.motionEvent;
+      if (!event) return {t, rawMotion, score};
+      if (score[kind] > event.confidence) {
+        event.kind = kind;
+        event.confidence = score[kind];
+      }
+      if (t < event.end) return {t, rawMotion, score};
+      this.motionEvent = null;
+      if (event.confidence < model.threshold) return {t, rawMotion, score};
+      this.lockedUntil = t + model.cooldown;
+      return {t, rawMotion, score, kind: event.kind};
+    }
     if (score[kind] < model.threshold) {
       this.streak = 0;
       this.lastKind = 0;
@@ -215,6 +234,7 @@ const EOG_IDLE_MS = 2500;
 const EOG_CALIBRATION_SHORT_GAP = 10;
 const eogCalibrate = new URLSearchParams(location.search).get("calibrate") === "eog";
 const eogSensitive = eogCalibrate && new URLSearchParams(location.search).get("sensitivity") === "high";
+const eogOnsetTrial = eogCalibrate && new URLSearchParams(location.search).get("detector") === "onset";
 const eogClassifier = new Engine(EOG_MODEL);
 let eogStream = null;
 let expectedEogSequence = null;
@@ -287,6 +307,8 @@ function setGazeDisplay(message, state = "wait") {
 
 function resetEogDetector(message = "정면을 보고 2초간 기준 측정") {
   eogSetupComplete = false;
+  gazeDirection = "UNKNOWN";
+  eogClassifier.motionThreshold = 0;
   eogClassifier.reset();
   expectedEogSequence = null;
   eogCalibration = null;
@@ -301,6 +323,7 @@ function recoverEogStream(message, retryCalibration = false) {
     resetEogDetector(message);
     return;
   }
+  gazeDirection = "UNKNOWN";
   eogClassifier.reset();
   expectedEogSequence = null;
   if (eogCalibration && retryCalibration) {
@@ -470,6 +493,7 @@ function calibrateEogFrame(frame, row) {
     if (phase > 1.4) {
       if (row) row[4] = "center_noise";
       state.quiet = Math.max(state.quiet, Math.abs(frame.rawMotion));
+      state.quietMotion = Math.max(state.quietMotion, frame.motion);
     }
     return;
   }
@@ -507,6 +531,7 @@ function calibrateEogFrame(frame, row) {
     : "";
   if (!failure) {
     Object.assign(eogClassifier, {gain, polarity});
+    if (eogOnsetTrial) eogClassifier.motionThreshold = Math.max(5, state.quietMotion * 1.8);
     try {
       if (eogStream.key && !eogSensitive) {
         localStorage.setItem(eogStream.key, JSON.stringify({gain, polarity}));
@@ -514,7 +539,8 @@ function calibrateEogFrame(frame, row) {
     } catch (error) {
       console.debug("EOG calibration applied for this session", error);
     }
-    const result = (eogSensitive ? "고감도 시험 보정 완료" : "보정 완료") + " · 진폭 ×" + gain.toFixed(2);
+    const result = (eogSensitive ? "고감도 시험 보정 완료" : "보정 완료") + " · 진폭 ×" + gain.toFixed(2) +
+      (eogOnsetTrial ? " · 움직임 검출 기준 " + eogClassifier.motionThreshold.toFixed(1) : "");
     reportEogCalibration(result, result + " · 좌우 시선 대기");
     setGazeDisplay(result + " · 정면을 2초 유지하세요");
     speakEogCue("보정 완료. 정면");
@@ -556,7 +582,7 @@ function processEogSample(value, row) {
     if (count === EOG_SETUP_SAMPLES) {
       eogSetupComplete = true;
       if (eogCalibrate && performance.now() - eogStream.firstPacketAt >= 1200) {
-        eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, cued: false};
+        eogCalibration = {start: count, peaks: [], peak: 0, quiet: 0, quietMotion: 0, cued: false};
         if (row) row[6] = "center";
         setGazeDisplay("보정 시작 · 정면을 유지하세요");
         speakEogCue("정면");
@@ -587,6 +613,8 @@ function processEogSample(value, row) {
   }
   if (!frame?.kind) return;
   const direction = frame.kind === 1 ? "왼쪽" : "오른쪽";
+  gazeDirection = frame.kind === 1 ? "LEFT" : "RIGHT";
+  if (row) row[7] = "시선 판정 · " + direction;
   setGazeDisplay(direction + " 움직임 감지", "safe");
   addLog("eogLog", "시선 판정 · " + direction);
   if (el("eogPage").classList.contains("active")) speakEogCue(direction);
@@ -633,6 +661,7 @@ function trackEogPacket(stream) {
     const message = expectedEogSequence === 5000 && stream.profile.magic === null
       ? "index 4995 이후 ADC 수신 없음"
       : "ADC 수신 일시 중단";
+    gazeDirection = "UNKNOWN";
     el("eogStatus").textContent = message;
     addLog("eogLog", message);
     if (eogCalibration) recoverEogStream("보정 중단 · ADC 수신 없음");
