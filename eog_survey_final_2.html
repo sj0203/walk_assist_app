@@ -958,20 +958,8 @@ async function loadMlModel() {
   const st = el("modelState"); if (st) st.textContent = ML_MODEL ? "판정 모델: ML v2 준비됨" : "⚠ 판정 모델: ML v2를 못 불러옴 · 기존 모델로 판정 (" + why + ")";
 }
 
-// 60 Hz power-line notch (250 Hz, Q = 30, zero-phase forward/backward), applied right before ML v2 judging
-function notchEog(data) {
-  const pad = 9;
-  if (data.length <= pad || !data.every(Number.isFinite)) return data;
-  const omega = 2 * Math.PI * 60 / FS, beta = Math.tan(omega / 60), gain = 1 / (1 + beta);
-  const b1 = -2 * gain * Math.cos(omega), a2 = 2 * gain - 1;
-  const input = [...Array.from({length: pad}, (_, i) => 2 * data[0] - data[pad - i]), ...data,
-    ...Array.from({length: pad}, (_, i) => 2 * data[data.length - 1] - data[data.length - 2 - i])];
-  function pass(values) { let z1 = (1 - gain) * values[0], z2 = (gain - a2) * values[0];
-    return values.map(x => { const y = gain * x + z1; z1 = b1 * (x - y) + z2; z2 = gain * x - a2 * y; return y; }); }
-  return pass(pass(input).reverse()).reverse().slice(pad, pad + data.length);
-}
 function judgeEvents(data) {
-  if (el("modelSel").value === "v2" && ML_MODEL) return mlJudge(ML_MODEL, notchEog(data)).events;
+  if (el("modelSel").value === "v2" && ML_MODEL) return mlJudge(ML_MODEL, data).events;
   const engine = new Engine(EOG_MODEL); const ev = [];
   data.forEach(v => { const r = engine.push(v, false); if (r && r.kind) ev.push({t: r.t, kind: r.kind === 1 ? "LEFT" : "RIGHT", p: r.score[r.kind]}); });
   return ev;
