@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EOG 눈동작 설문</title>
+<title>중증 환자 맞춤형 설문 시스템</title>
 <style>
   :root { --fg:#1d1d1f; --bg:#f3f4f6; --card:#fff; --muted:#6b7280; --line:#e5e7eb; --red:#dc2626; --redbg:#fee2e2;
           --green:#16a34a; --greenbg:#dcfce7; --blue:#2563eb; --amber:#b45309; --amberbg:#fef3c7; }
@@ -57,8 +57,54 @@
   .conf { font-size:12px; color:var(--muted); }
   .alertbox { border-left:4px solid var(--red); background:#fff7f7; padding:10px 12px; border-radius:8px; }
   .alertbox li { margin:3px 0; }
-  canvas { width:100%; height:200px; display:block; }
+  canvas { width:100%; height:200px; display:block; } #plot { height:260px; }
   .hidden { display:none !important; }
+  header.top { display:flex; flex-direction:column; align-items:center; gap:8px; margin:8px 0 14px; text-align:center; }
+  header.top h1 { font-size:24px; }
+  .steps { display:flex; justify-content:center; gap:6px; margin:0 0 12px; font-size:13px; color:var(--muted); }
+  .steps span { padding:4px 10px; border-radius:999px; background:#e5e7eb; }
+  .steps span.on { background:var(--fg); color:#fff; }
+  .nav { display:flex; gap:8px; margin:4px 0 16px; } .nav button { flex:1; }
+  .two { display:flex; gap:8px; } .two input { flex:1; min-width:0; }
+  .keygrid { overflow-x:auto; }
+  .keygrid table { border-collapse:separate; border-spacing:6px; margin:0 auto; }
+  .keygrid th { font-size:14px; color:var(--muted); font-weight:700; min-width:46px; }
+  .keygrid td button { width:46px; height:42px; padding:0; font-size:18px; font-weight:800; background:#f3f4f6; color:#9ca3af; border:2px solid #e5e7eb; }
+  .keygrid td button.on { background:var(--greenbg); color:#14532d; border-color:var(--green); }
+  .keygrid .rowlab { font-size:13px; color:var(--muted); text-align:right; padding-right:4px; white-space:nowrap; }
+  .resp { display:flex; gap:10px; }
+  .rt { flex:1; border-radius:14px; padding:16px 10px; text-align:center; border:2px solid; }
+  .rt .dir { font-size:15px; font-weight:600; opacity:.8; } .rt .arr { font-size:20px; font-weight:800; }
+  .rt .val { font-size:26px; font-weight:800; margin-top:4px; }
+  .rt.yes { background:var(--greenbg); border-color:var(--green); color:#14532d; }
+  .rt.no { background:#e0ecff; border-color:#3b82f6; color:#1e3a8a; }
+  .keygrid td button.on.dash { background:#e5e7eb; color:#111827; border-color:#4b5563; }
+  .acc { font-size:28px; font-weight:900; color:#b91c1c; line-height:1.1; white-space:nowrap; }
+  .acc small { font-size:14px; font-weight:800; margin-left:4px; }
+  #resList .qt .m b { color:#b91c1c; font-weight:800; }
+  table.cmp td, table.cmp th { text-align:center; }
+  table.cmp td.cell { width:46px; height:46px; font-size:20px; font-weight:800; color:#374151; }
+  table.cmp td.cell span { display:inline-flex; width:40px; height:40px; align-items:center; justify-content:center; border-radius:50%; }
+  table.cmp td.cell.hit span { border:3px solid #dc2626; color:#b91c1c; }
+  table.cmp td.cell.miss span { background:#f3f4f6; color:#6b7280; border:2px dashed #9ca3af; }
+  table.cmp td.mark { font-size:18px; font-weight:900; } table.cmp td.mark.ok { color:#dc2626; } table.cmp td.mark.ng { color:#9ca3af; }
+  .opt .tip { font-size:12px; color:var(--muted); margin-left:6px; }
+  .opt { display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:15px; }
+  .opt input { width:20px; height:20px; margin-top:2px; flex:none; }
+  .opt .sub { display:block; }
+  .rtabs { display:flex; gap:6px; margin-bottom:12px; } .rtabs button { flex:1; font-size:15px; padding:11px 6px; white-space:nowrap; background:#e5e7eb; color:var(--fg); }
+  .rtabs button.on { background:var(--fg); color:#fff; }
+  #resList { list-style:none; padding:0; margin:0; }
+  #resList li { display:flex; align-items:center; gap:10px; padding:11px 12px; border-radius:12px; margin-bottom:7px; background:#f9fafb; }
+  #resList .num { width:24px; color:var(--muted); font-weight:700; font-size:14px; }
+  #resList .qt { flex:1; min-width:0; }
+  #resList .qt .q { font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #resList .qt .m { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #resList .box { min-width:72px; text-align:center; font-weight:800; font-size:15px; padding:8px 6px; border-radius:9px; background:var(--greenbg); color:#14532d; border:2px solid var(--green); }
+  #resList .box.no { background:#e0ecff; color:#1e3a8a; border-color:#3b82f6; }
+  #resList .box.none { background:#f3f4f6; color:#374151; border-color:#9ca3af; }
+  #resList .box.wait { background:#fff; color:#9ca3af; border-color:#e5e7eb; }
+  #resList li.bad { box-shadow:inset 0 0 0 2px #fca5a5; }
   @media print {
     body { background:#fff; } main { max-width:none; padding:0; } .noprint { display:none !important; }
     .card { box-shadow:none; border:1px solid #ddd; break-inside:avoid; }
@@ -69,12 +115,9 @@
 <body>
 <div id="big"><div id="bigNum"></div><div id="bigText"></div></div>
 <main>
-  <header>
-    <div>
-      <h1>EOG 눈동작 설문</h1>
-      <div class="sub">말하거나 손을 움직이기 어려운 환자용 · 질문당 5초 · 눈동작으로 예 / 아니오 응답 · 앱 v8 · 질문 단위 보드(XIAO_EOGQ) 전용</div>
-    </div>
-    <div class="row noprint">
+  <header class="top">
+    <h1>중증 환자 맞춤형 설문 시스템</h1>
+    <div class="row noprint" style="justify-content:center">
       <span id="bleState" class="sub">보드 연결 전</span>
       <button id="connect" class="small">보드 연결</button>
     </div>
@@ -82,63 +125,68 @@
 
   <!-- ===== 1. 설문 구성 ===== -->
   <section id="setup">
-    <div class="card">
-      <h2>환자 정보 <span class="sub">(선택 · 이 기기에만 표시)</span></h2>
-      <div class="row">
-        <input id="patient" type="text" placeholder="환자 / 병상 (예: 503호 2번)" style="flex:1;min-width:180px">
-        <input id="staff" type="text" placeholder="확인자 (예: 간호사 김OO)" style="flex:1;min-width:160px">
+    <div class="steps noprint"><span data-step="1">1 환자 정보</span><span data-step="2">2 질문 구성</span><span data-step="3">3 응답 기준 설정</span></div>
+
+    <div id="step1">
+      <div class="card">
+        <h2>환자 정보</h2>
+        <div class="two">
+          <input id="patient" type="text" placeholder="이름 (예: 홍길동 / P01)">
+          <input id="staff" type="text" placeholder="확인자 (예: 간호사 김OO)">
+        </div>
       </div>
+      <div class="card">
+        <h2>응답 방법</h2>
+        <div class="resp">
+          <div class="rt no"><div class="dir"><span class="arr">←</span> 왼쪽</div><div class="val" id="mapNo">아니오</div></div>
+          <div class="rt yes"><div class="dir">오른쪽 <span class="arr">→</span></div><div class="val" id="mapYes">예</div></div>
+        </div>
+      </div>
+      <div class="nav noprint"><button id="toStep2">다음</button></div>
     </div>
 
-    <div class="card">
-      <h2>응답 방법</h2>
-      <div class="map">
-        <span>👉 <b id="mapYes">오른쪽 = 예 (O)</b></span>
-        <span>👈 <b id="mapNo">왼쪽 = 아니오 (X)</b></span>
-        <span>● 정면 유지 = 응답 없음</span>
-        <button id="swapMap" class="ghost small noprint">좌우 바꾸기</button>
+    <div id="step2" class="hidden">
+      <div class="card">
+        <h2>질문 고르기</h2>
+        <div class="tabs" id="tabs"></div>
+        <div class="bank" id="bank"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="custom" type="text" placeholder="직접 입력 (예: 오늘 가족이 오길 원하나요?)" style="flex:1;min-width:200px">
+          <button id="addCustom" class="ghost">추가</button>
+        </div>
       </div>
-      <div class="sub" style="margin-top:8px">질문을 들은 뒤 한쪽을 잠깐 보고 바로 정면으로 돌아오기 · 답하지 않을 때는 정면 유지</div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">설문지 <span id="countInfo" class="sub"></span></h2>
+          <button id="clearSel" class="ghost small">모두 지우기</button>
+        </div>
+        <ol id="selected"></ol>
+      </div>
+      <div class="nav noprint"><button id="back1" class="ghost">이전</button><button id="toStep3">다음</button></div>
     </div>
 
-    <div class="card">
-      <h2>질문 고르기</h2>
-      <div class="tabs" id="tabs"></div>
-      <div class="bank" id="bank"></div>
-      <div class="row" style="margin-top:10px">
-        <input id="custom" type="text" placeholder="직접 입력 (예: 오늘 가족이 오길 원하나요?)" style="flex:1;min-width:200px">
-        <button id="addCustom" class="ghost">추가</button>
+    <div id="step3" class="hidden">
+      <div class="card">
+        <h2>응답 기준 설정</h2>
+        <div class="keygrid"><table id="keyTable"></table></div>
+        <div class="sub" style="margin-top:8px;text-align:center">문항별 기대 응답(O 예 · X 아니오 · − 응답 없음)을 고르면 결과와 비교해 정확도를 확인해요 · 고르지 않으면 비교하지 않고, 일부만 고르면 나머지는 '응답 없음'으로 봐요</div>
+        <input id="truth" type="hidden">
+        <select id="cond" hidden><option value="std">std</option></select>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">설문지 <span id="countInfo" class="sub"></span></h2>
-        <button id="clearSel" class="ghost small">모두 지우기</button>
+      <div class="card">
+        <label class="opt"><input id="check" type="checkbox">
+          <span>첫 문항에 확인 질문 넣기<span class="tip">"제 말이 들리면 '예'로 답해 주세요" | 결과 신뢰도 확인용</span></span></label>
+        <label class="opt"><input id="autoReask" type="checkbox" checked><span>응답이 없으면 그 질문을 바로 한 번 더 묻기</span></label>
+        <label class="opt"><input id="tts" type="checkbox"><span>질문을 기기가 소리로 읽기 <button id="ttsTest" type="button" class="ghost small">소리 시험</button></span></label>
+        <div class="row" style="margin-top:14px">
+          <button id="startBtn" style="flex:1" disabled>질문 시작</button>
+          <button id="testCsv" class="ghost">저장된 CSV로 시험</button>
+          <input id="file" type="file" accept=".csv,text/csv" hidden>
+        </div>
+        <div id="setupMsg" class="sub" style="margin-top:10px"></div>
+        <div id="modelState" class="sub" style="margin-top:4px">판정 모델 불러오는 중…</div>
       </div>
-      <ol id="selected"></ol>
-      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:10px">
-        <input id="check" type="checkbox"> 첫 문항에 확인 질문 넣기 ("제 말이 들리면 '예'로 답해 주세요") · 결과 신뢰도 확인용
-      </label>
-      <div class="row sub" style="margin-top:8px">
-        학습 데이터용 <input id="subject" type="text" placeholder="피험자 코드 (예: P03)" style="width:150px;font-size:14px">
-        <select id="cond" style="font-size:14px"><option value="std">기본</option><option value="long">길게 보기(2초+)</option><option value="late">늦게 답하기</option><option value="blink">깜빡임 섞기</option><option value="fast">아주 짧게 보기</option></select>
-        정답 <input id="truth" type="text" placeholder="예=O 아니오=X 응답없음=-  예: OX-O" style="flex:1;min-width:180px;font-size:14px">
-      </div>
-      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:6px">
-        <input id="autoReask" type="checkbox" checked> 응답이 없으면 그 질문을 바로 한 번 더 묻기 (질문 단위 보드에서만)
-      </label>
-      <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:6px">
-        <input id="tts" type="checkbox"> 질문을 기기가 소리로 읽기 (의료진이 직접 읽으면 끄기)
-        <button id="ttsTest" type="button" class="ghost small">소리 시험</button>
-      </label>
-      <div class="row" style="margin-top:12px">
-        <button id="startBtn" style="flex:1" disabled>질문 시작</button>
-        <button id="testCsv" class="ghost">저장된 CSV로 시험</button>
-        <input id="file" type="file" accept=".csv,text/csv" hidden>
-      </div>
-      <div id="setupMsg" class="sub" style="margin-top:8px"></div>
-      <div id="modelState" class="sub" style="margin-top:4px">판정 모델 불러오는 중…</div>
+      <div class="nav noprint"><button id="back2" class="ghost">이전</button></div>
     </div>
   </section>
 
@@ -161,37 +209,48 @@
 
   <!-- ===== 3. 결과 ===== -->
   <section id="result" class="hidden">
-    <div class="card">
-      <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div>
-          <h2 style="margin:0 0 4px">설문 결과</h2>
-          <div id="resMeta" class="sub"></div>
+    <div class="rtabs noprint"><button id="tabRes" class="on">설문 결과</button><button id="tabCmp">응답 기준 비교</button><button id="tabWave">파형 확인</button></div>
+    <div id="paneRes">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div><h2 style="margin:0 0 4px">설문 결과 <span id="resDate" class="sub" style="font-weight:400"></span></h2><div id="resMeta" class="sub"></div></div>
+          <div style="text-align:right"><div id="acc" class="acc"></div><div id="trust" class="sub"></div></div>
         </div>
-        <div id="trust" class="sub"></div>
+        <div id="alerts" style="margin:12px 0"></div>
+        <ol id="resList"></ol>
       </div>
-      <div id="alerts" style="margin:12px 0"></div>
-      <table class="res">
-        <thead><tr><th>#</th><th>질문</th><th style="text-align:center">예</th><th style="text-align:center">아니오</th><th style="text-align:center">응답 없음</th></tr></thead>
-        <tbody id="resBody"></tbody>
-      </table>
-    </div>
-    <div class="card">
-      <h2>눈동작 신호 <span class="sub">빨간 칸: 질문 구간 · 선: 판정 시점</span></h2>
-      <canvas id="plot" width="1600" height="400"></canvas>
-      <div id="plotNote" class="sub"></div>
-    </div>
-    <div class="card noprint">
-      <div class="row">
-        <button id="nextRound" class="hidden" style="flex:1">다음 묶음 질문 시작</button>
-        <button id="reask" class="ghost">응답 없음 문항 다시 묻기</button>
-        <button id="saveRes" class="ghost">결과 CSV</button>
-        <button id="saveRaw" class="ghost">원신호 CSV</button>
-        <button id="print" class="ghost">인쇄 / PDF</button>
-        <button id="newSurvey">새 설문</button>
+      <div class="card noprint">
+        <div class="row">
+          <button id="nextRound" class="hidden" style="flex:1">다음 묶음 질문 시작</button>
+          <button id="reask" class="ghost" style="flex:1">응답 없음 문항 다시 묻기</button>
+          <button id="newSurvey" style="flex:1">새 설문</button>
+        </div>
       </div>
-      <div class="row sub" style="margin-top:8px">
-        판정 모델 <select id="modelSel"><option value="v2">ML v2 (SVM)</option><option value="old">기존 (로지스틱)</option></select>
-        <span id="modelInfo"></span>
+    </div>
+    <div id="paneCmp" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div><h2 style="margin:0 0 4px">응답 기준 비교</h2><div class="sub">3단계에서 미리 설정한 응답 기준과 실제 측정 결과를 비교해요</div></div>
+          <div id="acc2" class="acc"></div>
+        </div>
+        <div class="keygrid" style="margin-top:12px"><table id="cmpTable" class="cmp"></table></div>
+        <div id="cmpNote" class="sub" style="margin-top:10px;text-align:center"></div>
+      </div>
+    </div>
+    <div id="paneWave" class="hidden">
+      <div class="card">
+        <h2>눈동작 신호</h2>
+        <canvas id="plot" width="1400" height="520"></canvas>
+        <div id="plotNote" class="hidden"></div>
+      </div>
+      <div class="card noprint">
+        <div class="row">
+          <button id="saveRes" class="ghost" style="flex:1">결과 CSV</button>
+          <button id="saveRaw" class="ghost" style="flex:1">원신호 CSV</button>
+          <button id="print" class="ghost" style="flex:1">인쇄 / PDF</button>
+        </div>
+        <select id="modelSel" hidden><option value="v2">ML v2 (SVM)</option><option value="old">기존 (로지스틱)</option></select>
+        <span id="modelInfo" hidden></span>
       </div>
     </div>
   </section>
@@ -490,7 +549,7 @@ const BANK = {
     {q: "{부위}가 아픈가요?", alert: "yes", part: true},
     {q: "통증 때문에 잠을 못 잤나요?", alert: "yes"},
   ],
-  "생활 요구": [
+  "생활": [
     {q: "물이 필요한가요?", alert: "yes"},
     {q: "배가 고픈가요?", alert: "yes"},
     {q: "화장실(소변·대변)에 가고 싶나요?", alert: "yes"},
@@ -522,7 +581,7 @@ const store = {
   set(k, v) { try { localStorage.setItem("eogSurvey:" + k, JSON.stringify(v)); } catch (_) {} },
 };
 
-let rightIsYes = store.get("rightIsYes", true);
+let rightIsYes = true;
 let selected = store.get("selected", []);        // [{q, cat, alert}]
 let customBank = store.get("custom", []);
 let activeTab = Object.keys(BANK)[0];
@@ -537,12 +596,27 @@ let rec = null;      // current recording state
 function koVoice() {
   try { return speechSynthesis.getVoices().find(v => /^ko/i.test(v.lang)) || null; } catch (_) { return null; }
 }
+// iPhone speech quirks handled here:
+//  - speak() right after cancel() is often dropped  -> cancel only if something is playing, then wait a moment
+//  - utterances can be garbage-collected before they play -> keep a reference
+//  - the engine sometimes stays "paused"/stuck -> resume(), and retry once if nothing started within 1.2 s
+const speechKeep = [];
+function speakNow(text, retry) {
+  const u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; u.rate = 1.0; u.volume = 1;
+  const v = koVoice(); if (v) u.voice = v;
+  let started = false;
+  u.onstart = () => { started = true; };
+  u.onend = u.onerror = () => { const i = speechKeep.indexOf(u); if (i >= 0) speechKeep.splice(i, 1); };
+  speechKeep.push(u); if (speechKeep.length > 8) speechKeep.shift();
+  speechSynthesis.resume();
+  speechSynthesis.speak(u);
+  if (retry) setTimeout(() => { if (!started && speechKeep.includes(u)) { try { speechSynthesis.cancel(); } catch (_) {}
+    setTimeout(() => speakNow(text, false), 120); } }, 1200);
+}
 function speak(text) {
   try {
-    speechSynthesis.cancel(); speechSynthesis.resume();
-    const u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; u.rate = 1.0; u.volume = 1;
-    const v = koVoice(); if (v) u.voice = v;
-    speechSynthesis.speak(u);
+    if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => speakNow(text, true), 120); }
+    else speakNow(text, true);
   } catch (_) {}
 }
 try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (_) {}
@@ -551,14 +625,38 @@ function big(num, text) {
   el("bigNum").textContent = num ?? ""; el("bigText").textContent = text ?? "";
 }
 function show(id) { ["setup", "run", "result"].forEach(s => el(s).classList.toggle("hidden", s !== id)); window.scrollTo(0, 0); }
+let curStep = 1;
+function step(n) { curStep = n; [1, 2, 3].forEach(k => el("step" + k).classList.toggle("hidden", k !== n));
+  document.querySelectorAll(".steps span").forEach(sp => sp.classList.toggle("on", +sp.dataset.step === n));
+  if (n === 3) renderKey(); show("setup"); }
+// ---- expected-answer grid (응답 기준 설정): row1 number, row2 O, row3 X
+let keySel = [];
+function renderKey() {
+  const n = surveyItems().length; keySel.length = n;
+  const t = el("keyTable"); t.replaceChildren();
+  const r1 = document.createElement("tr"), r2 = document.createElement("tr"), r3 = document.createElement("tr"), r4 = document.createElement("tr");
+  const any = keySel.slice(0, n).some(Boolean);
+  const lab = (tr, txt) => { const c = document.createElement(tr === r1 ? "th" : "td"); c.className = "rowlab"; c.textContent = txt; tr.append(c); };
+  lab(r1, "문항"); lab(r2, "예"); lab(r3, "아니오"); lab(r4, "응답 없음");
+  for (let i = 0; i < n; i++) {
+    const th = document.createElement("th"); th.textContent = i + 1; r1.append(th);
+    for (const [tr, v] of [[r2, "O"], [r3, "X"], [r4, "-"]]) {
+      const td = document.createElement("td"), b = document.createElement("button"); b.type = "button"; b.textContent = v === "-" ? "−" : v;
+      const on = keySel[i] === v || (v === "-" && any && !keySel[i]);
+      b.className = (on ? "on" : "") + (v === "-" ? " dash" : "");
+      b.onclick = () => { keySel[i] = keySel[i] === v ? undefined : v; syncTruth(); renderKey(); };
+      td.append(b); tr.append(td);
+    }
+  }
+  t.append(r1, r2, r3, r4); syncTruth();
+}
+function syncTruth() {
+  const n = surveyItems().length, any = keySel.slice(0, n).some(Boolean);
+  el("truth").value = any ? Array.from({length: n}, (_, i) => keySel[i] || "-").join("") : "";
+}
 
 // ---------------- setup screen ----------------
-function renderMap() {
-  el("mapYes").textContent = rightIsYes ? "오른쪽 = 예 (O)" : "왼쪽 = 예 (O)";
-  el("mapNo").textContent = rightIsYes ? "왼쪽 = 아니오 (X)" : "오른쪽 = 아니오 (X)";
-  el("mapYes").parentElement.firstChild.textContent = rightIsYes ? "👉 " : "👈 ";
-  el("mapNo").parentElement.firstChild.textContent = rightIsYes ? "👈 " : "👉 ";
-}
+function renderMap() {}
 
 function renderTabs() {
   const tabs = el("tabs"); tabs.replaceChildren();
@@ -631,7 +729,7 @@ function renderSelected() {
   el("countInfo").textContent = !n ? "" : boardMode === "question" ? `${n}문항 · 질문마다 바로 결과 (약 ${Math.round(n * (Q_SEC + 2.5))}초)` :
     `${n}문항 · 질문마다 바로 결과 (약 ${Math.round(n * (Q_SEC + 2.5))}초)`;
   el("startBtn").disabled = !n || !characteristic;
-  el("setupMsg").textContent = !n ? "질문을 1개 이상 고르세요." : !characteristic ? "보드를 연결하면 시작할 수 있어요. (보드 없이: 저장된 CSV로 시험)" :
+  el("setupMsg").textContent = !n ? "질문을 1개 이상 고르세요." : !characteristic ? "보드를 연결하면 시작할 수 있어요." :
     "";
 }
 
@@ -860,33 +958,18 @@ async function loadMlModel() {
   const st = el("modelState"); if (st) st.textContent = ML_MODEL ? "판정 모델: ML v2 준비됨" : "⚠ 판정 모델: ML v2를 못 불러옴 · 기존 모델로 판정 (" + why + ")";
 }
 
-// Match the offline 250 Hz, 60 Hz, Q=30 forward/backward notch.
+// 60 Hz power-line notch (250 Hz, Q = 30, zero-phase forward/backward), applied right before ML v2 judging
 function notchEog(data) {
   const pad = 9;
   if (data.length <= pad || !data.every(Number.isFinite)) return data;
-  const omega = 2 * Math.PI * 60 / FS;
-  const beta = Math.tan(omega / 60);
-  const gain = 1 / (1 + beta);
-  const b1 = -2 * gain * Math.cos(omega);
-  const a2 = 2 * gain - 1;
-  const input = [
-    ...Array.from({length: pad}, (_, i) => 2 * data[0] - data[pad - i]),
-    ...data,
-    ...Array.from({length: pad}, (_, i) => 2 * data[data.length - 1] - data[data.length - 2 - i])
-  ];
-  function pass(values) {
-    let z1 = (1 - gain) * values[0];
-    let z2 = (gain - a2) * values[0];
-    return values.map(x => {
-      const y = gain * x + z1;
-      z1 = b1 * (x - y) + z2;
-      z2 = gain * x - a2 * y;
-      return y;
-    });
-  }
+  const omega = 2 * Math.PI * 60 / FS, beta = Math.tan(omega / 60), gain = 1 / (1 + beta);
+  const b1 = -2 * gain * Math.cos(omega), a2 = 2 * gain - 1;
+  const input = [...Array.from({length: pad}, (_, i) => 2 * data[0] - data[pad - i]), ...data,
+    ...Array.from({length: pad}, (_, i) => 2 * data[data.length - 1] - data[data.length - 2 - i])];
+  function pass(values) { let z1 = (1 - gain) * values[0], z2 = (gain - a2) * values[0];
+    return values.map(x => { const y = gain * x + z1; z1 = b1 * (x - y) + z2; z2 = gain * x - a2 * y; return y; }); }
   return pass(pass(input).reverse()).reverse().slice(pad, pad + data.length);
 }
-
 function judgeEvents(data) {
   if (el("modelSel").value === "v2" && ML_MODEL) return mlJudge(ML_MODEL, notchEog(data)).events;
   const engine = new Engine(EOG_MODEL); const ev = [];
@@ -933,33 +1016,33 @@ function completeRound(data, filledCount = 0) {
 function label(a) { return a === "yes" ? "예" : a === "no" ? "아니오" : "응답 없음"; }
 
 function renderResult() {
-  show("result");
+  show("result"); rtab("res");
   const now = new Date();
   const done = survey.results.filter(Boolean).length;
-  el("resMeta").textContent = [el("patient").value, el("staff").value, now.toLocaleString("ko-KR"),
+  el("resDate").textContent = now.toLocaleString("ko-KR", {year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  el("resMeta").textContent = [el("patient").value, el("staff").value,
     `${done}/${survey.items.length}문항`, rightIsYes ? "오른쪽=예" : "왼쪽=예",
     survey.filled ? `전송 중 빠진 ${survey.filled}샘플(${(survey.filled / SAMPLE_COUNT * 100).toFixed(1)}%) 보간` : ""].filter(Boolean).join(" · ");
-  const body = el("resBody"); body.replaceChildren();
+  const list = el("resList"); list.replaceChildren();
   survey.items.forEach((it, i) => {
-    const r = survey.results[i];
-    const tr = document.createElement("tr");
-    const td0 = document.createElement("td"); td0.textContent = i + 1; td0.className = "conf";
-    const tdq = document.createElement("td"); tdq.textContent = it.q;
-    if (r && r.p) { const c = document.createElement("div"); c.className = "conf"; c.textContent = `확신도 ${(r.p * 100).toFixed(0)}% · ${survey.mode === "question" ? "질문 시작 후 " : ""}${r.t.toFixed(1)}초`; tdq.append(c); }
-    if (r) r.flags.forEach(f => { const s = document.createElement("span"); s.className = "flag";
-      if (INFO.includes(f)) { s.style.background = "#e0e7ff"; s.style.color = "#3730a3"; s.textContent = f; } else s.textContent = "재확인 권장 · " + f;
-      tdq.append(document.createElement("br"), s); });
-    const ta = truthAns(i);
-    if (ta && r) { const s = document.createElement("span"); s.className = "flag"; s.style.background = r.answer === ta ? "#dcfce7" : "#fee2e2";
-      s.style.color = r.answer === ta ? "#14532d" : "#991b1b"; s.textContent = (r.answer === ta ? "정답 일치" : "정답 불일치") + " (정답: " + label(ta) + ")"; tdq.append(document.createElement("br"), s); }
-    if (it === CHECK_Q && r && r.answer !== "yes") { const s = document.createElement("span"); s.className = "flag"; s.textContent = "확인 질문 실패 · 이번 결과 신뢰도 낮음"; tdq.append(document.createElement("br"), s); }
-    tr.append(td0, tdq);
-    for (const opt of ["yes", "no", "none"]) {
-      const td = document.createElement("td"); td.className = "opt" + (r && r.answer === opt ? " on" + (opt === "none" ? " none" : "") : "");
-      td.textContent = r ? (r.answer === opt ? (opt === "yes" ? "✔ 예" : opt === "no" ? "✔ 아니오" : "—") : "") : "대기";
-      tr.append(td);
-    }
-    body.append(tr);
+    const r = survey.results[i], ta = truthAns(i);
+    const li = document.createElement("li");
+    const num = document.createElement("span"); num.className = "num"; num.textContent = i + 1;
+    const qt = document.createElement("div"); qt.className = "qt";
+    const q = document.createElement("div"); q.className = "q"; q.textContent = it.q; q.title = it.q;
+    const m = document.createElement("div"); m.className = "m";
+    const meta = [];
+    if (r && r.p) meta.push(`<b>확신도 ${(r.p * 100).toFixed(0)}%</b> · ${r.t.toFixed(1)}초`);
+    const esc = x => String(x).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+    if (r) r.flags.forEach(f => meta.push(esc(INFO.includes(f) ? f : "재확인 권장 · " + f)));
+    if (ta && r) meta.push(r.answer === ta ? "<b>기준 일치</b>" : "<b>기준 불일치 (기준: " + label(ta) + ")</b>");
+    if (it === CHECK_Q && r && r.answer !== "yes") meta.push("확인 질문 실패 · 신뢰도 낮음");
+    m.innerHTML = meta.join(" · "); qt.append(q); if (meta.length) qt.append(m);
+    const box = document.createElement("span");
+    box.className = "box" + (!r ? " wait" : r.answer === "no" ? " no" : r.answer === "none" ? " none" : "");
+    box.textContent = !r ? "대기" : label(r.answer);
+    if (ta && r && r.answer !== ta) li.classList.add("bad");
+    li.append(num, qt, box); list.append(li);
   });
   // staff attention list
   const need = survey.items.map((it, i) => ({it, r: survey.results[i]}))
@@ -980,8 +1063,11 @@ function renderResult() {
   box.append(div);
   const check = survey.items[0] === CHECK_Q ? survey.results[0] : null;
   const scored = survey.items.map((_, i) => [truthAns(i), survey.results[i]]).filter(([t, r]) => t && r);
-  el("trust").textContent = [check ? (check.answer === "yes" ? "✔ 확인 질문 통과" : "⚠ 확인 질문 실패") : "",
-    scored.length ? `정답 일치 ${scored.filter(([t, r]) => t === r.answer).length}/${scored.length}` : ""].filter(Boolean).join(" · ");
+  el("trust").textContent = check ? (check.answer === "yes" ? "✔ 확인 질문 통과" : "⚠ 확인 질문 실패") : "";
+  const hitN = scored.filter(([t, r]) => t === r.answer).length;
+  const accHtml = scored.length ? `${hitN}/${scored.length}<small>정확도</small>` : "";
+  el("acc").innerHTML = accHtml; el("acc2").innerHTML = accHtml;
+  renderCompare();
   const more = survey.round + 1 < survey.rounds;
   el("nextRound").classList.toggle("hidden", !more);
   if (more) el("nextRound").textContent = `다음 묶음 질문 시작 (${(survey.round + 1) * PER_ROUND + 1}~${Math.min(survey.items.length, (survey.round + 2) * PER_ROUND)}번)`;
@@ -991,31 +1077,47 @@ function renderResult() {
 
 function drawPlot() {
   const last = survey.raw[survey.round]; if (!last) return;
-  const c = el("plot"), ctx = c.getContext("2d"), W = c.width, H = c.height, pad = 40;
+  const c = el("plot"), ctx = c.getContext("2d");
+  // match the canvas pixels to its on-screen size so text is not squeezed
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  if (c.clientWidth > 0) { c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr); }
+  const W = c.width, H = c.height, k = c.clientWidth > 0 ? dpr : W / 700;   // k = px per CSS px
+  const pad = 26 * k, TOP = 40 * k, BOT = 18 * k;
   const data = last.data; ctx.clearRect(0, 0, W, H);
   const sorted = Array.from(data).filter(Number.isFinite).sort((a, b) => a - b);
   let lo = sorted[Math.floor(sorted.length * 0.002)], hi = sorted[Math.floor(sorted.length * 0.998)];
   const m = Math.max(40, (hi - lo) * 0.15); lo -= m; hi += m;
-  const X = i => pad + (W - pad - 10) * i / (data.length - 1), Y = v => 10 + (H - 40) * (1 - (v - lo) / (hi - lo));
+  const X = i => pad + (W - pad - 6 * k) * i / (data.length - 1), Y = v => TOP + (H - TOP - BOT) * (1 - (v - lo) / (hi - lo));
   const nWin = last.nWin || PER_ROUND, total = nWin * Q_SEC;
   for (let q = 0; q < nWin; q++) {
     ctx.fillStyle = q % 2 ? "rgba(220,38,38,.06)" : "rgba(220,38,38,.12)";
-    ctx.fillRect(X(q * Q_SEC * FS), 10, X(Q_SEC * FS) - X(0), H - 40);
-    ctx.fillStyle = "#991b1b"; ctx.font = "22px sans-serif"; ctx.fillText(`Q${survey.round * PER_ROUND + q + 1}`, X(q * Q_SEC * FS) + 8, 34);
+    ctx.fillRect(X(q * Q_SEC * FS), TOP, X(Q_SEC * FS) - X(0), H - TOP - BOT);
+    ctx.fillStyle = "#991b1b"; ctx.font = `${11 * k}px sans-serif`; ctx.fillText(`Q${survey.round * PER_ROUND + q + 1}`, X(q * Q_SEC * FS) + 4 * k, TOP + 13 * k);
   }
-  ctx.strokeStyle = "#374151"; ctx.lineWidth = 1.3; ctx.beginPath(); let pen = false;
+  ctx.strokeStyle = "#374151"; ctx.lineWidth = 0.8 * k; ctx.beginPath(); let pen = false;
   data.forEach((v, i) => { if (!Number.isFinite(v)) { pen = false; return; } if (pen) ctx.lineTo(X(i), Y(v)); else { ctx.moveTo(X(i), Y(v)); pen = true; } });
   ctx.stroke();
-  ctx.fillStyle = "#6b7280"; ctx.font = "20px sans-serif";
+  ctx.fillStyle = "#6b7280"; ctx.font = `${10 * k}px sans-serif`;
   const step = total > 60 ? 15 : 5;
-  for (let s = 0; s <= total; s += step) ctx.fillText(s + "s", X(s * FS) - 10, H - 8);
-  ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+  for (let s = 0; s <= total; s += step) ctx.fillText(s + "s", X(s * FS) - 6 * k, H - 4 * k);
+  ctx.lineWidth = 1.6 * k; ctx.setLineDash([5 * k, 4 * k]);
   for (const e of last.events) {
     ctx.strokeStyle = e.kind === "RIGHT" ? "#dc2626" : "#2563eb";
-    ctx.beginPath(); ctx.moveTo(X(e.t * FS), 10); ctx.lineTo(X(e.t * FS), H - 30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X(e.t * FS), TOP); ctx.lineTo(X(e.t * FS), H - BOT); ctx.stroke();
   }
   ctx.setLineDash([]);
-  el("plotNote").textContent = survey.mode === "question" ? "질문마다 따로 측정한 5초 신호를 이어 붙인 그림 · 파란 선 왼쪽, 빨간 선 오른쪽" : survey.rounds > 1 ? `묶음 ${survey.round + 1}의 신호 · 파란 선 왼쪽, 빨간 선 오른쪽` : "파란 선 왼쪽, 빨간 선 오른쪽";
+  for (let q = 0; q < nWin; q++) {
+    const r = survey.results[survey.round * PER_ROUND + q]; if (!r) continue;
+    const txt = label(r.answer), cx = X((q + 0.5) * Q_SEC * FS), cy = TOP / 2;
+    const fs = Math.min(15 * k, (X(Q_SEC * FS) - X(0)) / (txt.length + 1.4));
+    ctx.font = `800 ${fs}px sans-serif`;
+    const w = Math.min(ctx.measureText(txt).width + 18 * k, X(Q_SEC * FS) - X(0) - 4 * k), h = 26 * k;
+    ctx.fillStyle = r.answer === "yes" ? "#dcfce7" : r.answer === "no" ? "#e0ecff" : "#f3f4f6";
+    ctx.strokeStyle = r.answer === "yes" ? "#16a34a" : r.answer === "no" ? "#3b82f6" : "#9ca3af"; ctx.lineWidth = 1.6 * k;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 7 * k); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = r.answer === "yes" ? "#14532d" : r.answer === "no" ? "#1e3a8a" : "#374151"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(txt, cx, cy + k); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
 }
 
 function download(name, text) {
@@ -1039,7 +1141,7 @@ function saveResults() {
 }
 function saveRaw() {
   if (survey.mode === "question") {
-    const subj = el("subject").value.trim().replace(/[^A-Za-z0-9]/g, "") || "P00";
+    const subj = el("patient").value.trim().replace(/[^A-Za-z0-9가-힣]/g, "") || "P00";
     const tr = survey.truth.join("").replace(/-/g, "C");
     const rows = ["time_s,adc,question"];
     survey.items.forEach((_, i) => { const seg = survey.segments[i]; if (seg) seg.data.forEach((v, k) => rows.push(((i * Q_SEC * FS + k) * 0.004).toFixed(3) + "," + Math.round(v) + "," + (i + 1))); });
@@ -1051,7 +1153,7 @@ function saveRaw() {
     if (!r) return;
     const order = r.items.map((it, i) => { const a = survey.results[k * PER_ROUND + i]; return a ? (a.kind === "RIGHT" ? "R" : a.kind === "LEFT" ? "L" : "C") : "C"; }).join("");
     const tr = survey.truth.slice(k * PER_ROUND, (k + 1) * PER_ROUND).join("").replace(/-/g, "C");
-    const subj = el("subject").value.trim().replace(/[^A-Za-z0-9]/g, "") || "P00";
+    const subj = el("patient").value.trim().replace(/[^A-Za-z0-9가-힣]/g, "") || "P00";
     download(`eog_survey_${subj}_${stamp()}_r${k + 1}_pred-${order}${tr ? "_true-" + tr : ""}_yes-${rightIsYes ? "R" : "L"}_cond-${el("cond").value}.csv`, "time_s,adc\n" + r.data.map((v, i) => (i * 0.004).toFixed(3) + "," + v).join("\n") + "\n");
   });
 }
@@ -1274,14 +1376,37 @@ el("reask").onclick = () => {
   newSurvey(items); show("setup"); el("setupMsg").textContent = "";
   if (characteristic) startQuestionSurvey(); else el("file").click();
 };
-el("newSurvey").onclick = () => { survey = null; show("setup"); renderSelected(); };
+el("newSurvey").onclick = () => { survey = null; step(1); renderSelected(); };
 el("saveRes").onclick = saveResults; el("saveRaw").onclick = saveRaw; el("print").onclick = () => window.print();
 el("abort").onclick = () => { if (qState) { qState.active = false; clearTimeout(qState.timer); qWrite("X"); }
-  if (rec) { rec.active = false; clearInterval(rec.timer); } big(null); try { characteristic && characteristic.stopNotifications(); } catch (_) {} show("setup"); };
+  if (rec) { rec.active = false; clearInterval(rec.timer); } big(null); try { characteristic && characteristic.stopNotifications(); } catch (_) {} step(3); };
 el("connect").onclick = connect;
 el("ttsTest").onclick = e => { e.preventDefault(); speak("물이 필요한가요?"); };
 el("tts").onchange = () => { if (el("tts").checked) speak("질문을 소리로 읽습니다"); };
-el("swapMap").onclick = () => { rightIsYes = !rightIsYes; store.set("rightIsYes", rightIsYes); renderMap(); };
+el("toStep2").onclick = () => step(2);
+el("back1").onclick = () => step(1);
+el("toStep3").onclick = () => { if (!surveyItems().length) { alert("질문을 1개 이상 고르세요."); return; } step(3); };
+el("back2").onclick = () => step(2);
+const rtab = w => { [["Res", "res"], ["Cmp", "cmp"], ["Wave", "wave"]].forEach(([id, k]) => {
+    el("tab" + id).classList.toggle("on", w === k); el("pane" + id).classList.toggle("hidden", w !== k); }); if (w === "wave") drawPlot(); };
+el("tabRes").onclick = () => rtab("res"); el("tabCmp").onclick = () => rtab("cmp"); el("tabWave").onclick = () => rtab("wave");
+function renderCompare() {
+  const t = el("cmpTable"); t.replaceChildren();
+  const sym = a => a === "yes" ? "O" : a === "no" ? "X" : a === "none" ? "−" : "";
+  const n = survey.items.length, has = survey.items.some((_, i) => truthAns(i));
+  if (!has) { el("cmpNote").textContent = "응답 기준을 설정하지 않아 비교할 수 없어요. (3단계 응답 기준 설정에서 O / X / − 선택)"; return; }
+  const rows = [["문항"], ["응답 기준"], ["측정 결과"], ["일치"]].map(([l]) => { const tr = document.createElement("tr");
+    const c = document.createElement(l === "문항" ? "th" : "td"); c.className = "rowlab"; c.textContent = l; tr.append(c); return tr; });
+  for (let i = 0; i < n; i++) {
+    const ta = truthAns(i), r = survey.results[i], ok = ta && r && r.answer === ta;
+    const th = document.createElement("th"); th.textContent = i + 1; rows[0].append(th);
+    const a = document.createElement("td"); a.className = "cell"; a.innerHTML = `<span>${sym(ta)}</span>`; rows[1].append(a);
+    const b = document.createElement("td"); b.className = "cell" + (ta && r ? (ok ? " hit" : " miss") : ""); b.innerHTML = `<span>${r ? sym(r.answer) : "·"}</span>`; rows[2].append(b);
+    const m = document.createElement("td"); m.className = "mark " + (ok ? "ok" : "ng"); m.textContent = ta && r ? (ok ? "○" : "✕") : ""; rows[3].append(m);
+  }
+  t.append(...rows);
+  el("cmpNote").textContent = "빨간 동그라미 = 응답 기준과 측정 결과가 같은 문항 · 회색 점선 = 다른 문항";
+}
 el("addCustom").onclick = () => {
   const q = el("custom").value.trim(); if (!q) return;
   if (!customBank.includes(q)) { customBank.push(q); store.set("custom", customBank); }
@@ -1289,7 +1414,7 @@ el("addCustom").onclick = () => {
 };
 el("custom").addEventListener("keydown", e => { if (e.key === "Enter") el("addCustom").click(); });
 el("clearSel").onclick = () => { selected = []; store.set("selected", selected); renderSelected(); renderBank(); };
-el("check").onchange = renderSelected;
+el("check").onchange = () => { if (el("check").checked) keySel.unshift("O"); else keySel.shift(); renderSelected(); renderKey(); };
 el("modelSel").onchange = () => {
   if (!survey) return;
   if (survey.mode === "question") {
@@ -1319,7 +1444,7 @@ el("file").onchange = () => {
   reader.readAsText(f);
 };
 
-renderMap(); renderTabs(); renderBank(); renderSelected(); loadMlModel();
+renderTabs(); renderBank(); renderSelected(); step(1); loadMlModel();
 if (!navigator.bluetooth) { el("bleState").textContent = "이 브라우저는 블루투스 미지원 (아이폰은 Bluefy)"; el("connect").disabled = true; }
 </script>
 </body>
